@@ -133,13 +133,13 @@ function combine(grants: Grant[]): Combination[] {
 }
 
 /**
- * Every subject named by a binding, with what it gets. Pass `complete: false` when some list
- * could not be read. Sorted by kind, name, namespace.
+ * Every subject named by a binding, with what it gets. `isListed` says whether every list of a
+ * cluster could be read. Sorted by kind, name, namespace.
  */
 export function listPrincipals(
   bindings: PrincipalBinding[],
   index: RoleIndex,
-  { complete = true }: { complete?: boolean } = {}
+  { isListed = () => true }: { isListed?: (cluster?: string) => boolean } = {}
 ): Principal[] {
   const named = new Map<
     string,
@@ -222,7 +222,7 @@ export function listPrincipals(
       rating: {
         level: highestLevel(findings),
         findings,
-        complete: complete && grants.every(g => g.role),
+        complete: isListed(cluster) && grants.every(g => g.role),
       },
     };
   });

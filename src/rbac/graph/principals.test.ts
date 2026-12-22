@@ -154,8 +154,13 @@ describe('listPrincipals', () => {
     expect(p.rating).toEqual({ level: 'safe', findings: [], complete: false });
   });
 
-  it('P5 is incomplete when something could not be listed', () => {
-    const [p] = listPrincipals([bind('view', [user('ann')])], index, { complete: false });
+  it('P5 is incomplete only in a cluster where something could not be listed', () => {
+    const principals = named([
+      bind('view', [user('ann')], undefined, { cluster: 'x' }),
+      bind('view', [user('ann')], undefined, { cluster: 'y' }),
+    ]);
+    expect(principals.every(p => !p.rating.complete)).toBe(true); // no role in x or y
+    const [p] = listPrincipals([bind('view', [user('ann')])], index, { isListed: () => false });
     expect(p.rating.complete).toBe(false);
   });
 

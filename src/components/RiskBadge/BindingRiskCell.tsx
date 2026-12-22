@@ -33,9 +33,12 @@ export function bindingRating(object: BindingObject, index: RoleIndex = latestIn
 export default function BindingRiskCell({ binding }: { binding: BindingObject }) {
   const { t } = useTranslation();
   const { scope } = useRiskText();
-  const index = useRoleIndex();
-  if (!index) return <>…</>;
+  const roles = useRoleIndex();
+  if (!roles) return <>…</>;
+  const { index, isPending } = roles;
   latestIndex = index;
+  // A role that has not arrived yet is not a missing role.
+  if (!resolveRoleRef(toBinding(binding), index) && isPending(binding.cluster)) return <>…</>;
   return (
     <RiskBadge
       rating={bindingRating(binding, index)}

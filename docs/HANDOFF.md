@@ -49,9 +49,11 @@ Branch `spike/headlamp-port`; `git log --oneline` shows the history.
 - `docs/parity/FEATURES.md` is the matrix; `node scripts/parity-summary.mjs` counts statuses. `docs/parity/WORKLOG.md` is the log. Update both with every change.
 - `.local/headlamp-issue.md` is the upstream issue draft and `.local/screenshots/` has screenshots (both gitignored). Both predate the rules: the screenshots show old ratings, and the draft's "before writing any code" line and bracketed items need attention.
 
+`node hack/verify-rules.mjs <kubeconfig>` checks the rules' claims against a kind cluster made for it (1.36 or later for the impersonation checks).
+
 ## Next steps
 
-1. Independent check of the code against the rules (a fresh reviewer with no context).
+1. Independent check of the latest changes (a fresh reviewer with no context).
 2. Update the issue draft and screenshots, then post it (user's call).
 3. Who can access a resource (rules section 8, F7).
 4. Principal permissions view (F6).

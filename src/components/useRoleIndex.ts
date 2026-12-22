@@ -16,14 +16,25 @@
 
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import { indexRoles, RoleIndex } from '../rbac/graph/roleRef';
+import { listState } from './listState';
 import { RoleObject, toIndexedRole } from './rbacObjects';
 
-/** Every Role and ClusterRole that can be read, or null while they are loading. */
-export function useRoleIndex(): RoleIndex | null {
-  const roles = K8s.ResourceClasses.Role.useList();
-  const clusterRoles = K8s.ResourceClasses.ClusterRole.useList();
+export interface Roles {
+  index: RoleIndex;
+  /** Whether roles of this cluster may still arrive. */
+  isPending: (cluster?: string) => boolean;
+}
+
+/** Every Role and ClusterRole that can be read, or null while nothing has arrived. */
+export function useRoleIndex(): Roles | null {
+  const lists = [K8s.ResourceClasses.Role.useList(), K8s.ResourceClasses.ClusterRole.useList()];
+  const clusters = K8s.useSelectedClusters();
   // A forbidden or failed list has errors and no items; that is not "still loading".
-  if ([roles, clusterRoles].some(list => !list.items && !list.errors?.length)) return null;
-  const all = [...(roles.items ?? []), ...(clusterRoles.items ?? [])] as unknown as RoleObject[];
-  return indexRoles(all.map(toIndexedRole));
+  if (lists.some(list => !list.items && !list.errors?.length)) return null;
+  const pending = new Set(lists.flatMap(list => [...listState(list, clusters).pending]));
+  const all = lists.flatMap(list => list.items ?? []) as unknown as RoleObject[];
+  return {
+    index: indexRoles(all.map(toIndexedRole)),
+    isPending: cluster => pending.has(undefined) || pending.has(cluster),
+  };
 }

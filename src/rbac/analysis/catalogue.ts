@@ -164,7 +164,7 @@ const CLUSTER_SCOPED: Record<string, string> = {
   'storagemigration.k8s.io': 'storageversionmigrations',
   'internal.apiserver.k8s.io': 'storageversions',
   'flowcontrol.apiserver.k8s.io': 'flowschemas prioritylevelconfigurations',
-  'resource.k8s.io': 'deviceclasses resourceslices devicetaintrules',
+  'resource.k8s.io': 'deviceclasses resourceslices devicetaintrules resourcepoolstatusrequests',
   [AUTHZ]: 'selfsubjectaccessreviews selfsubjectrulesreviews subjectaccessreviews',
   [AUTHN]: 'tokenreviews selfsubjectreviews uids userextras users groups nodes',
 };

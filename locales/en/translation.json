@@ -13,6 +13,8 @@
   "Why is {{name}} rated this way": "Why is {{name}} rated this way",
   "Why?": "Why?",
   "Principals": "Principals",
+  "Still loading {{clusters}}": "Still loading {{clusters}}",
+  "Could not list {{kinds}} in {{clusters}}, so ratings there may be too low": "Could not list {{kinds}} in {{clusters}}, so ratings there may be too low",
   "Could not list {{kinds}}, so this page may be incomplete": "Could not list {{kinds}}, so this page may be incomplete",
   "Loading principals": "Loading principals",
   "Hide built-in": "Hide built-in",

@@ -205,3 +205,21 @@ Each item was checked against Kubernetes source or documentation first. **User d
 **Not verified:** the cluster-scoped entries the test cluster does not serve (`clustertrustbundles`, `storageversionmigrations`, `devicetaintrules`, `storageversions`); that waiting on `isLoading` covers partial multi-cluster answers (no multi-cluster setup here).
 
 **Not yet independently reviewed** since these changes.
+
+## 2026-12-22: Real API servers and several clusters
+
+Three kind clusters: 1.34, 1.36.4, and 1.36.4 with every alpha and beta API enabled. 1.37 could not be tried (kind 0.30 cannot bootstrap it).
+
+**`hack/verify-rules.mjs`** checks what the rules claim about Kubernetes against an API server (matching, scope, `system:masters`, `deletecollection` on Secrets, C1 to C3, constrained impersonation). No claim failed on either 1.36 cluster.
+
+**S5 is now tested against the server's own resource list** (`testdata/apiResources.ts`). It found `resourcepoolstatusrequests` missing.
+
+**Failures found with several clusters selected** (both fixed):
+- Headlamp returns partial lists with `isLoading: false` while a cluster is pending, so the earlier `isLoading` fix did nothing and pending roles showed as unreadable. `listState` now looks for each selected cluster's answer.
+- One cluster refusing a list marked every cluster's ratings incomplete.
+
+The Principals page now shows the clusters that have answered and names those still loading.
+
+**Failure in testing:** the demo fixtures bind full control to `system:authenticated`, which made a "restricted" account unrestricted. Remove that binding before testing restricted access.
+
+**Limit:** a cluster restricted to allowed namespaces is listed once per namespace; a namespace still pending within an answered cluster is not detected.

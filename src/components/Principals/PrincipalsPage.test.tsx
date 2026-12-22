@@ -26,12 +26,15 @@ interface List {
 }
 let lists: Record<'Role' | 'ClusterRole' | 'RoleBinding' | 'ClusterRoleBinding', List>;
 
+let selected: string[];
+
 vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, string>) =>
       key.replace(/{{(\w+)}}/g, (_, name) => values?.[name] ?? ''),
   }),
   K8s: {
+    useSelectedClusters: () => selected,
     ResourceClasses: {
       Role: { useList: () => lists.Role },
       ClusterRole: { useList: () => lists.ClusterRole },
@@ -83,6 +86,7 @@ const subjects = [{ kind: 'User', name: 'ann' }];
 const annRow = () => screen.getByRole('row', { name: /ann/ });
 
 beforeEach(() => {
+  selected = [];
   lists = {
     Role: list(
       object('Role', 'secrets', 'demo', {
@@ -143,10 +147,50 @@ describe('PrincipalsPage', () => {
     expect(screen.getByRole('row')).toHaveTextContent('ann');
   });
 
-  it('counts a list that is still loading as not ready', () => {
-    lists.Role = { items: [], errors: null, isLoading: true } as List;
+  const answered = (...items: unknown[]) => ({
+    items,
+    errors: null,
+    isFetching: false,
+    clusterResults: { c: {}, d: {} },
+  });
+  const inCluster = (cluster: string, name: string) => ({
+    ...object('RoleBinding', 'b-' + name, 'demo', {
+      roleRef: { kind: 'Role', name: 'secrets' },
+      subjects: [{ kind: 'User', name }],
+    }),
+    cluster,
+  });
+
+  it('shows the clusters that have answered, and says which are still loading', () => {
+    selected = ['c', 'd'];
+    lists.Role = answered(...lists.Role.items!);
+    lists.ClusterRole = answered();
+    lists.ClusterRoleBinding = answered();
+    lists.RoleBinding = {
+      ...answered(inCluster('c', 'ann'), inCluster('d', 'bob')),
+      isFetching: true,
+      clusterResults: { c: {} },
+    } as List;
     render(<PrincipalsPage />);
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Still loading d');
+    expect(screen.getByRole('table')).toHaveTextContent('ann');
+    expect(screen.getByRole('table')).not.toHaveTextContent('bob');
+  });
+
+  it('marks only the cluster that refused a list as incomplete', () => {
+    selected = ['c', 'd'];
+    lists.Role = {
+      ...answered(...lists.Role.items!),
+      errors: [{ cluster: 'd' }],
+      clusterResults: { c: {} },
+    } as List;
+    lists.ClusterRole = answered();
+    lists.ClusterRoleBinding = answered();
+    lists.RoleBinding = answered(inCluster('c', 'ann'), inCluster('d', 'bob'));
+    render(<PrincipalsPage />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not list Roles in d');
+    expect(annRow()).not.toHaveTextContent(/Unknown|At least/);
+    expect(screen.getByRole('row', { name: /bob/ })).toHaveTextContent('Unknown');
   });
 
   it('waits until every list has answered', () => {

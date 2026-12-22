@@ -29,6 +29,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
       key.replace(/{{(\w+)}}/g, (_, name) => values?.[name] ?? ''),
   }),
   K8s: {
+    useSelectedClusters: () => ['c'],
     ResourceClasses: {
       Role: { useList: () => ({ items: [], errors: null }) },
       ClusterRole: { useList: () => clusterRoles },
@@ -132,6 +133,12 @@ describe('addRiskColumns on the role bindings table', () => {
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     await userEvent.tab();
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Role not found or not readable');
+  });
+
+  it('does not call a role missing while its cluster is still loading', () => {
+    clusterRoles = { items: [], errors: null, isFetching: true, clusterResults: {} } as any;
+    render(risk('headlamp-rolebindings').render(bindingTo('god')));
+    expect(screen.getByText('…')).toBeInTheDocument();
   });
 
   it('shows no level while the roles are loading', () => {

@@ -56,11 +56,12 @@ function RoleFindings({ role }: { role: RoleObject }) {
 function BindingFindings({ binding: object }: { binding: BindingObject }) {
   const { t } = useTranslation();
   const { scope } = useRiskText();
-  const index = useRoleIndex();
-  if (!index) return <>…</>;
+  const roles = useRoleIndex();
+  if (!roles) return <>…</>;
 
   const binding = toBinding(object);
-  const role = resolveRoleRef(binding, index);
+  const role = resolveRoleRef(binding, roles.index);
+  if (!role && roles.isPending(binding.cluster)) return <>…</>;
   const { subjectFindings, roleFindings } = assessBinding(binding, role);
   const where = scope(binding.kind === 'ClusterRoleBinding' ? undefined : binding.namespace);
 

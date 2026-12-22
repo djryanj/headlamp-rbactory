@@ -30,6 +30,7 @@ import {
 import React from 'react';
 import { listPrincipals, Principal } from '../../rbac/graph/principals';
 import { indexRoles } from '../../rbac/graph/roleRef';
+import { listState } from '../listState';
 import { BindingObject, RoleObject, toBinding, toIndexedRole } from '../rbacObjects';
 import RiskBadge from '../RiskBadge/RiskBadge';
 import { ratingLabel, ratingRank } from '../RiskBadge/riskColumn';
@@ -55,6 +56,7 @@ export default function PrincipalsPage() {
     RoleBindings: K8s.ResourceClasses.RoleBinding.useList(),
     ClusterRoleBindings: K8s.ResourceClasses.ClusterRoleBinding.useList(),
   };
+  const clusters = K8s.useSelectedClusters();
   const items = (name: keyof typeof lists) => lists[name].items as unknown[] | null;
   const [roles, clusterRoles, roleBindings, clusterRoleBindings] = [
     items('Roles'),
@@ -64,21 +66,36 @@ export default function PrincipalsPage() {
   ];
 
   const names = Object.keys(lists) as (keyof typeof lists)[];
-  // A forbidden or failed list has errors and no items; that is not "still loading".
-  const loading = names.some(
-    // With several clusters or namespaces, some answers can arrive before others.
-    n => lists[n].isLoading || (!lists[n].items && !lists[n].errors?.length)
-  );
-  const unreadable = names.filter(n => lists[n].errors?.length);
-  const complete = !unreadable.length;
+  const states = names.map(name => ({ name, ...listState(lists[name], clusters) }));
+  const pending = [...new Set(states.flatMap(s => [...s.pending]))];
+  const failed = [...new Set(states.flatMap(s => [...s.failed]))];
+  // Show the clusters that have answered. A slow or hung one does not hold back the rest.
+  const loading =
+    pending.includes(undefined) || (pending.length > 0 && pending.length >= clusters.length);
+  const waiting = pending.join(', ');
+  const refused = failed.join(', ');
+  const unreadable = states
+    .filter(s => s.failed.size)
+    .map(s => s.name)
+    .join(', ');
+  const several = clusters.length > 1;
 
   const principals = React.useMemo(() => {
+    const notReady = new Set(waiting.split(', '));
+    const ready = <T extends { cluster?: string }>(list: unknown[] | null) =>
+      ((list ?? []) as T[]).filter(o => !o.cluster || !notReady.has(o.cluster));
     const index = indexRoles(
-      ([...(roles ?? []), ...(clusterRoles ?? [])] as RoleObject[]).map(toIndexedRole)
+      ready<RoleObject>([...(roles ?? []), ...(clusterRoles ?? [])]).map(toIndexedRole)
     );
-    const bindings = [...(roleBindings ?? []), ...(clusterRoleBindings ?? [])] as BindingObject[];
-    return listPrincipals(bindings.map(toBinding), index, { complete });
-  }, [roles, clusterRoles, roleBindings, clusterRoleBindings, complete]);
+    const bindings = ready<BindingObject>([
+      ...(roleBindings ?? []),
+      ...(clusterRoleBindings ?? []),
+    ]);
+    const incomplete = new Set(refused.split(', '));
+    return listPrincipals(bindings.map(toBinding), index, {
+      isListed: cluster => !(cluster ? incomplete.has(cluster) : refused || unreadable),
+    });
+  }, [roles, clusterRoles, roleBindings, clusterRoleBindings, waiting, refused, unreadable]);
 
   /** The roles of the bindings that name it; "Why?" also shows what comes through groups. */
   const ownRoles = (p: Principal) => [
@@ -191,11 +208,21 @@ export default function PrincipalsPage() {
 
   return (
     <SectionBox title={t('Principals')}>
-      {unreadable.length > 0 && (
+      {!loading && waiting && (
+        <Alert severity="info" role="status">
+          {t('Still loading {{clusters}}', { clusters: waiting })}
+        </Alert>
+      )}
+      {unreadable && (
         <Alert severity="warning">
-          {t('Could not list {{kinds}}, so this page may be incomplete', {
-            kinds: unreadable.join(', '),
-          })}
+          {several && refused
+            ? t('Could not list {{kinds}} in {{clusters}}, so ratings there may be too low', {
+                kinds: unreadable,
+                clusters: refused,
+              })
+            : t('Could not list {{kinds}}, so this page may be incomplete', {
+                kinds: unreadable,
+              })}
         </Alert>
       )}
       {loading ? (
