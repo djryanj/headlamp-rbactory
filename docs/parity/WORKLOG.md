@@ -75,3 +75,9 @@ Record failures and decisions, not just successes.
 
 **Status changes:** S6 stays `new`, now implemented for roles.
 
+
+## 2026-12-22: Differential parity for L1 and L5
+
+`scripts/differential-analysis.mjs` imports the original TypeScript (it only needs type stripping, which Node 24 does) and the port, and compares them on real roles from `kind` and seeded random roles. 0 differences; all seven role issue types were exercised. Dropping `patch` from the RBAC modify verbs produced 1,372 differences, so the comparison does detect changes.
+
+**Status changes:** L1 and L5 `ported` to `parity`.
