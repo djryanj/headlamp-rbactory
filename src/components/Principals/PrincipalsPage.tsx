@@ -86,6 +86,7 @@ export default function PrincipalsPage() {
     .map(s => s.name)
     .join(', ');
   const several = clusters.length > 1;
+  const selection = clusters.join(',');
 
   const principals = React.useMemo(() => {
     const notReady = new Set(waiting.split(', '));
@@ -100,9 +101,19 @@ export default function PrincipalsPage() {
     ]);
     const incomplete = new Set(refused.split(', '));
     return listPrincipals(bindings.map(toBinding), index, {
+      clusters: selection.split(',').filter(c => c && !notReady.has(c)),
       isListed: cluster => !(cluster ? incomplete.has(cluster) : refused || unreadable),
     });
-  }, [roles, clusterRoles, roleBindings, clusterRoleBindings, waiting, refused, unreadable]);
+  }, [
+    roles,
+    clusterRoles,
+    roleBindings,
+    clusterRoleBindings,
+    waiting,
+    refused,
+    unreadable,
+    selection,
+  ]);
 
   /** The roles of the bindings that name it; "Why?" also shows what comes through groups. */
   const ownRoles = (p: Principal) => [

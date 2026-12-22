@@ -42,7 +42,9 @@ export function useRiskText() {
     ],
     R04: [
       t('Read Secrets'),
-      t('get, list and watch reveal contents, and writing or deleting can return the whole Secret'),
+      t(
+        'get, list and watch reveal contents, and writing or deleting a collection returns the Secrets'
+      ),
     ],
     R05: [t('Issue ServiceAccount tokens'), t('Gives a credential for an existing ServiceAccount')],
     R06: [

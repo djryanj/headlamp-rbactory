@@ -167,9 +167,9 @@ const cases: Record<string, Case[]> = {
       [`C1 ${CD}`, 'R09 high', 'R11 high'],
     ],
     [
-      'C1 named bind is high',
+      'C1 not when bind cannot reach cluster-admin',
       [rule(RBAC, 'clusterroles', 'bind', 'view'), rule(RBAC, 'rolebindings', 'create')],
-      ['C1 high', 'R11 high', 'R09 medium'],
+      ['R11 high', 'R09 medium'],
     ],
     [
       'C2 escalate and update roles',
@@ -391,7 +391,7 @@ describe('second review', () => {
 
   it('C1 stays critical when bind names cluster-admin', () => {
     expect(ids([bind('cluster-admin'), bindings('create')])).toContain(`C1 ${CD}`);
-    expect(ids([bind('view'), bindings('create')])).toContain('C1 high');
+    expect(has([bind('view'), bindings('create')], 'C1')).toBe(false);
   });
 
   it('C2 needs names that overlap', () => {
@@ -410,5 +410,59 @@ describe('second review', () => {
     expect(has([...csr, signer('example.com/serving')], 'C3')).toBe(false);
     expect(has([...csr, signer('kubernetes.io/*')], 'C3')).toBe(true);
     expect(has([...csr, signer()], 'C3')).toBe(true);
+  });
+});
+
+describe('third review', () => {
+  const ids = (rules: PolicyRule[], scope: Scope = 'cluster') =>
+    analyzeRules(rules, scope).map(f => `${f.id} ${f.level}`);
+  const AUTHN = 'authentication.k8s.io';
+
+  it('R06 editing a Job cannot change what it runs', () => {
+    expect(ids([rule('batch', 'jobs', 'create')])).toEqual(['R06 high']);
+    expect(ids([rule('batch', 'jobs', 'update,patch', 'one')])).toEqual(['R21 medium']);
+    expect(ids([rule('batch', 'cronjobs', 'patch')])).toEqual(['R06 high']);
+  });
+
+  it.each([
+    ['users', 'impersonate:*'],
+    ['users', 'impersonate:serviceaccount'],
+    ['serviceaccounts', 'impersonate:user-info'],
+    ['users', 'impersonate:made-up'],
+    ['users', 'impersonate-on:*'],
+    ['users', 'impersonate-on:user-info:*'],
+    ['users', 'impersonate-on:made-up:get'],
+  ])('R26/R28 %s "%s" grants nothing', (resource, verb) => {
+    expect(ids([rule(AUTHN, resource, verb)])).toEqual([]);
+  });
+
+  it.each([
+    ['uids', 'impersonate:user-info'],
+    ['userextras/scopes', 'impersonate:user-info'],
+    ['serviceaccounts', 'impersonate:serviceaccount'],
+    ['nodes', 'impersonate:associated-node'],
+  ])('R26 %s "%s"', (resource, verb) => {
+    expect(ids([rule(AUTHN, resource, verb)])).toEqual(['R26 high']);
+  });
+
+  it('R28 follows the scope of the action it allows', () => {
+    const get = [core('namespaces', 'impersonate-on:user-info:get')];
+    expect(ids(get, 'namespace')).toEqual(['R28 medium']);
+    const nodes = [core('nodes', 'impersonate-on:user-info:get')];
+    expect(ids(nodes, 'namespace')).toEqual([]);
+  });
+});
+
+describe('a "*" verb includes the special verbs', () => {
+  it.each([
+    ['', 'users', 'R03'],
+    ['', 'serviceaccounts', 'R08'],
+    [RBAC, 'clusterroles', 'R09'],
+    [RBAC, 'clusterroles', 'R10'],
+    [CERTS, 'signers', 'R25'],
+    ['authentication.k8s.io', 'users', 'R26'],
+    ['authentication.k8s.io', 'nodes', 'R26'],
+  ])('M1 "%s" %s reports %s', (group, resource, id) => {
+    expect(analyzeRules([rule(group, resource, '*')], 'cluster').map(f => f.id)).toContain(id);
   });
 });

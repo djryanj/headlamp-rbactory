@@ -30,6 +30,8 @@ import {
   effectiveInNamespace,
   grantsNothing,
   groupMatches,
+  impersonatedVerb,
+  IMPERSONATION,
   isNamed,
   namesExclude,
   Permission,
@@ -46,8 +48,27 @@ const RBAC = 'rbac.authorization.k8s.io';
 const CERTS = 'certificates.k8s.io';
 const READ_VERBS = ['get', 'list', 'watch'];
 const DELETE_VERBS = ['delete', 'deletecollection'];
+/** Verbs that mean something only where a row names them. */
+const SPECIAL_VERBS = [
+  'bind',
+  'escalate',
+  'approve',
+  'impersonate',
+  'impersonate:user-info',
+  'impersonate:serviceaccount',
+  'impersonate:arbitrary-node',
+  'impersonate:associated-node',
+];
 /** What a '*' verb stands for; 'other' is any verb not listed here. */
-const ALL_VERBS = [...READ_VERBS, 'create', 'update', 'patch', ...DELETE_VERBS, 'other'];
+const ALL_VERBS = [
+  ...READ_VERBS,
+  'create',
+  'update',
+  'patch',
+  ...DELETE_VERBS,
+  'other',
+  ...SPECIAL_VERBS,
+];
 
 const unique = <T>(items: readonly T[]) => [...new Set(items)];
 
@@ -115,7 +136,7 @@ function grantedVerbs(
 ): string[] {
   return permission.verbs
     .filter(pattern => verbMatches(verb, pattern))
-    .map(pattern => (pattern === '*' || pattern.endsWith(':*') ? verb : pattern))
+    .map(pattern => (pattern === '*' ? verb : pattern))
     .filter(
       v =>
         !namesExclude(rule, resource, v) &&
@@ -178,7 +199,8 @@ function resourceHits(
     resource.includes('*') || scope === 'cluster' || effectiveInNamespace(group, resource, v);
   // R28 applies to any resource, but only to a verb written out.
   if (verb.startsWith('impersonate-on:')) {
-    if (reachable(verb)) {
+    const action = impersonatedVerb(verb);
+    if (action && reachable(action)) {
       hits.push({ id: 'R28', level: 'medium', lowered: false, key: resource, verb, rule });
     }
     return hits;
@@ -188,6 +210,8 @@ function resourceHits(
     // Show the rule's own '*' rather than the verbs it was expanded to.
     hits.push(...found.hits.map(h => ({ ...h, verb })));
     if (found.listed && !wildcard) continue;
+    // An identity verb does nothing where no row names it.
+    if (IMPERSONATION.test(v) || (verb === '*' && SPECIAL_VERBS.includes(v))) continue;
     const others = v === '*' ? ['delete', 'other', 'get'] : [v];
     for (const o of others) {
       if (!resource.includes('*') && namesExclude(rule, resource, o)) continue;
@@ -232,16 +256,15 @@ function ruleHits(rule: PolicyRule, scope: Scope): Hit[] {
     return [...hits, full];
   }
   for (const resource of rule.resources.filter(r => !grantsNothing(r))) {
-    for (const verb of verbs) {
+    // "impersonate:*" and the like are not wildcards to RBAC.
+    for (const verb of verbs.filter(v => !(IMPERSONATION.test(v) && v.endsWith('*')))) {
       for (const group of rule.apiGroups) {
         hits.push(...resourceHits(rule, group, resource, verb, scope));
       }
       // R15.
       const effective =
         scope === 'cluster' ||
-        rule.apiGroups.some(g =>
-          [...ALL_VERBS, 'bind'].some(v => effectiveInNamespace(g, resource, v))
-        );
+        rule.apiGroups.some(g => ALL_VERBS.some(v => effectiveInNamespace(g, resource, v)));
       if ((resource === '*' || verb === '*') && effective) {
         const lowered = isNamed(rule);
         const level = lowered ? 'medium' : 'high';
@@ -298,21 +321,14 @@ export function findCombinations(rules: PolicyRule[], scope: Scope): Finding[] {
 
   // C1: creating a binding chooses its role. Editing one cannot, so only the binding that
   // already grants cluster-admin helps.
-  const bind = get(RBAC, 'clusterroles', 'bind');
-  combine(
-    'C1',
-    bind,
+  const bind = get(RBAC, 'clusterroles', 'bind').filter(h => names(h, 'cluster-admin'));
+  combine('C1', bind, [
     [
-      [
-        ...get(RBAC, 'rolebindings', 'create'),
-        ...get(RBAC, 'clusterrolebindings', 'create'),
-        ...get(RBAC, 'clusterrolebindings', 'update', 'patch').filter(h =>
-          names(h, 'cluster-admin')
-        ),
-      ],
+      ...get(RBAC, 'rolebindings', 'create'),
+      ...get(RBAC, 'clusterrolebindings', 'create'),
+      ...get(RBAC, 'clusterrolebindings', 'update', 'patch').filter(h => names(h, 'cluster-admin')),
     ],
-    !bind.some(h => names(h, 'cluster-admin'))
-  );
+  ]);
 
   // C2: both parts must be able to name the same role.
   const overlap = (a: Hit, b: Hit) => !isNamed(b.rule) || names(a, ...b.rule.resourceNames!);

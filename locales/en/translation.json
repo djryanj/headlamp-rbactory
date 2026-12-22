@@ -37,7 +37,7 @@
   "Impersonate users or groups": "Impersonate users or groups",
   "The holder can act as anyone, including a superuser": "The holder can act as anyone, including a superuser",
   "Read Secrets": "Read Secrets",
-  "get, list and watch reveal contents, and writing or deleting can return the whole Secret": "get, list and watch reveal contents, and writing or deleting can return the whole Secret",
+  "get, list and watch reveal contents, and writing or deleting a collection returns the Secrets": "get, list and watch reveal contents, and writing or deleting a collection returns the Secrets",
   "Issue ServiceAccount tokens": "Issue ServiceAccount tokens",
   "Gives a credential for an existing ServiceAccount": "Gives a credential for an existing ServiceAccount",
   "Run workloads": "Run workloads",

@@ -229,3 +229,13 @@ The Principals page now shows the clusters that have answered and names those st
 Closes the limit above. With allowed namespaces, Headlamp makes one request per namespace but reports one result per cluster, so bindings in a slow namespace showed their roles as unreadable (reproduced on `rbactory-b`). Such a cluster now counts as pending until the list has finished once.
 
 **Trade-off:** while another cluster is still loading, a namespace-limited cluster waits with it, because `isFetching` covers the whole list.
+
+## 2026-12-22: Third independent review, and fixes
+
+The reviewer found no severe regression, but: several `verify-rules.mjs` checks could not fail for the reason they named (so "no claim failed" above claimed more than it showed); R06 rated Job edits as running code; C1 was reported for a `bind` that cannot reach `cluster-admin`; literal `impersonate:*` was reported although it grants nothing; `system:masters` was missing for a cluster without readable bindings; the R04 reason was wrong about deleting one Secret.
+
+**User decisions:** Job `update`/`patch` is an ordinary change; C1 needs a `bind` that covers `cluster-admin`.
+
+**Found while fixing, missed by all three reviews:** a `*` verb did not include `bind`, `escalate`, `approve` or `impersonate` on a named resource, so for example `*` on `users` did not report R03. Against rule M1.
+
+**Verifier:** rewritten so that refusals must be Forbidden, scope claims use real requests, it refuses a cluster where a new signed-in user already has access, and it cleans up after a failure. 0 claims failed on both 1.36 clusters.

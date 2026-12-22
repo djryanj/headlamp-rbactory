@@ -222,6 +222,21 @@ describe('listPrincipals', () => {
     expect(p.combinations).toEqual([]);
   });
 
+  it('P6 lists system:masters in a selected cluster whose bindings are unknown', () => {
+    const masters = listPrincipals(
+      [bind('view', [user('ann')], undefined, { cluster: 'x' })],
+      index,
+      {
+        clusters: ['x', 'y'],
+        isListed: cluster => cluster !== 'y',
+      }
+    ).filter(p => p.name === 'system:masters');
+    expect(masters.map(p => [p.cluster, p.rating.complete])).toEqual([
+      ['x', true],
+      ['y', false],
+    ]);
+  });
+
   it('keeps clusters apart', () => {
     const principals = named([
       bind('view', [user('ann')], undefined, { cluster: 'x' }),

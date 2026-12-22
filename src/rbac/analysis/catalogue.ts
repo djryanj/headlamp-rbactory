@@ -24,7 +24,7 @@ type Named = SecurityLevel | 'same';
 export interface Permission {
   group: string;
   resources: string[];
-  /** '*' here means any verb; 'name:*' any verb with that prefix. */
+  /** '*' here means any verb. */
   verbs: string[];
   named: Named;
   /** Names that keep the level although `named` would lower it. */
@@ -81,7 +81,8 @@ export const ROWS: Row[] = [
     'high',
     on('', 'pods replicationcontrollers', WRITE),
     on('apps', 'deployments statefulsets daemonsets replicasets', WRITE),
-    on('batch', 'jobs cronjobs', WRITE)
+    on('batch', 'jobs', 'create'),
+    on('batch', 'cronjobs', WRITE)
   ),
   row(
     'R07',
@@ -143,7 +144,9 @@ export const ROWS: Row[] = [
   row(
     'R26',
     'high',
-    on(AUTHN, 'users groups serviceaccounts uids userextras/* nodes', 'impersonate:*')
+    on(AUTHN, 'users groups uids userextras/*', 'impersonate:user-info'),
+    on(AUTHN, 'serviceaccounts', 'impersonate:serviceaccount'),
+    on(AUTHN, 'nodes', 'impersonate:arbitrary-node impersonate:associated-node')
   ),
   row('R27', 'high', on('apiregistration.k8s.io', 'apiservices', WRITE)),
 ];
@@ -179,12 +182,16 @@ export function effectiveInNamespace(group: string, resource: string, verb: stri
   return group === RBAC && resource === 'clusterroles' && verb === 'bind';
 }
 
-/** M1, with the document's 'name:*' shorthand on the pattern side. */
+/** M1. */
 export const verbMatches = (ruleVerb: string, verb: string): boolean =>
-  ruleVerb === '*' ||
-  verb === '*' ||
-  ruleVerb === verb ||
-  (verb.endsWith(':*') && ruleVerb.startsWith(verb.slice(0, -1)));
+  ruleVerb === '*' || verb === '*' || ruleVerb === verb;
+
+const MODE = 'user-info|serviceaccount|arbitrary-node|associated-node';
+/** Constrained impersonation verbs. Written with a '*' or an unknown mode, they grant nothing. */
+export const IMPERSONATION = /^impersonate(-on)?:/;
+/** R28: the verb an "impersonate-on:<mode>:<verb>" allows. */
+export const impersonatedVerb = (verb: string): string | undefined =>
+  new RegExp(`^impersonate-on:(?:${MODE}):([^*]+)$`).exec(verb)?.[1];
 
 /** M2. */
 export const groupMatches = (ruleGroup: string, group: string): boolean =>

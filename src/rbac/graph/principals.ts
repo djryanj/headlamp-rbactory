@@ -134,12 +134,16 @@ function combine(grants: Grant[]): Combination[] {
 
 /**
  * Every subject named by a binding, with what it gets. `isListed` says whether every list of a
- * cluster could be read. Sorted by kind, name, namespace.
+ * cluster could be read, and `clusters` names clusters that may have no readable binding (P6).
+ * Sorted by kind, name, namespace.
  */
 export function listPrincipals(
   bindings: PrincipalBinding[],
   index: RoleIndex,
-  { isListed = () => true }: { isListed?: (cluster?: string) => boolean } = {}
+  {
+    isListed = () => true,
+    clusters: selected = [],
+  }: { isListed?: (cluster?: string) => boolean; clusters?: string[] } = {}
 ): Principal[] {
   const named = new Map<
     string,
@@ -169,7 +173,7 @@ export function listPrincipals(
   }
 
   // P6: list the superuser group in every cluster, bound or not.
-  const clusters = new Set(bindings.map(b => b.cluster));
+  const clusters = new Set([...selected, ...bindings.map(b => b.cluster)]);
   for (const cluster of clusters.size ? clusters : [undefined]) {
     const subject = { kind: 'Group', name: SUPERUSER_GROUP };
     const key = JSON.stringify([cluster, subject.kind, subject.name, undefined]);
