@@ -1,6 +1,6 @@
 # RBAC security analysis rules
 
-**Status:** draft for review. This document is the source of truth for the security analysis. Code and tests follow it; a change in behaviour starts with a change here. Judgement calls still open are listed in [section 10](#10-open-decisions).
+**Status:** draft for SIG review. This document is the source of truth for the security analysis. Code and tests follow it; a change in behaviour starts with a change here. Judgement calls and how they were decided are in [section 11](#11-decisions).
 
 ## 1. What the analysis is, and is not
 
@@ -17,19 +17,22 @@ All rules below are evaluated the way the Kubernetes RBAC authorizer evaluates t
 | M1 | A verb matches if the PolicyRule lists it or lists `*`. |
 | M2 | An API group matches if the PolicyRule lists it or lists `*`. `""` is the core group only. A resource with the same name in another group is a different resource. |
 | M3 | A resource matches if the PolicyRule lists it, lists `*`, or, for a subresource, lists `*/<subresource>`. `pods` does not match `pods/exec`. `*` matches every resource and subresource. |
-| M4 | An empty or absent `resourceNames` matches every object. A non-empty one matches only those objects, and therefore never grants a top-level `create` or `deletecollection` ([docs][rbac-names]). |
+| M4 | An empty or absent `resourceNames` matches every object. A non-empty one matches only those objects. On a top-level resource it does not by itself grant `create` or `deletecollection` ([docs][rbac-names]), so those verbs raise no finding. (Server-side apply can create a named object, but needs `patch` as well, which is reported.) |
 | M5 | A non-resource URL matches exactly, or by a trailing `*` as a prefix. |
 | M6 | Permissions are additive. There are no deny rules, so nothing elsewhere reduces what a rule grants. |
 | M7 | For an aggregated ClusterRole, the `rules` field as stored in the cluster is analysed. |
+
+In the tables below, `userextras/*` means any subresource of `userextras`, and a verb written `name:*` means any verb with that prefix. They describe what the document matches; RBAC itself has no such wildcards.
 
 ## 3. Scope: where a permission applies
 
 | ID | Scope rule |
 |---|---|
 | S1 | A ClusterRoleBinding grants the role's rules in every namespace and on cluster-scoped resources. |
-| S2 | A RoleBinding grants them only in its own namespace, also when it refers to a ClusterRole. Rules on cluster-scoped resources and non-resource URLs then have no effect and raise no finding. The exception is the binding's own Namespace object. |
+| S2 | A RoleBinding grants them only in its own namespace, also when it refers to a ClusterRole. Permissions on cluster-scoped resources and non-resource URLs then have no effect and raise no finding, with two exceptions: the binding's own Namespace object (`get`, `update`, `patch`, `delete`), and `bind` on `clusterroles`, which the API server checks in the RoleBinding's namespace ([source][escalation]). |
 | S3 | A Role or ClusterRole that is looked at on its own is rated by what it would grant where it can be bound. |
 | S4 | Scope is shown with every rating ("in namespace X", "cluster-wide"). It is not a finding and does not change the level. |
+| S5 | The built-in cluster-scoped resources are known. A resource that is not in that list, including every custom resource, is assumed namespaced, so it is never dropped. |
 
 ## 4. Severity levels
 
@@ -48,54 +51,56 @@ The rating of a role, binding or principal is the highest level among its findin
 
 ## 5. Role rules
 
-"Core" is the API group `""`. Every row also obeys sections 2 and 3. **Named** says what happens when the matching PolicyRule has `resourceNames`: `medium` means the finding is reported at `medium` as limited to named objects; `same` means the level does not change.
+"Core" is the API group `""`. Every row also obeys sections 2 and 3. **Named** says what happens when the matching PolicyRule has `resourceNames`: a level means the finding is reported at that level as limited to named objects; `same` means the level does not change. Rows that share an ID are one finding.
 
 ### 5.1 Control of the cluster or a node
 
 | ID | Finding | API group, resources | Verbs | Level | Named | Why, and source |
 |---|---|---|---|---|---|---|
-| R01 | Full control | `*` group, `*` resources | `*` | `critical-destructive` | medium | Every current and future permission ([docs][rbac-wild]) |
+| R01 | Full control | `*` group, `*` resources | `*` | `critical-destructive` | not R01 | Every current and future permission ([docs][rbac-wild]). Limited by `resourceNames`, it is rated by the other rows |
 | R02 | Kubelet API access | core `nodes/proxy` | any, including `get` | `critical-destructive` | same | Command execution in every pod on the node, bypassing audit and admission ([guidance][g-nodeproxy]) |
-| R03 | Impersonate users or groups | core `users`, `groups` | `impersonate`, `impersonate:*` | `critical-destructive` | `high` | Act as anyone, including `system:masters` ([guidance][g-imp]) |
+| R03 | Impersonate users or groups | core `users`, `groups` | `impersonate` | `critical-destructive` | `high`; `same` if the names include `system:masters` | Act as anyone, including `system:masters` ([guidance][g-imp]) |
 
 ### 5.2 Credentials and secret data
 
 | ID | Finding | API group, resources | Verbs | Level | Named | Why, and source |
 |---|---|---|---|---|---|---|
-| R04 | Read Secrets | core `secrets` | `get`, `list`, `watch` | `critical-sensitive` | same | `list` and `watch` reveal contents as `get` does ([guidance][g-secrets]) |
+| R04 | Read Secrets | core `secrets` | `get`, `list`, `watch`, `update`, `patch` | `critical-sensitive` | same | `list` and `watch` reveal contents as `get` does ([guidance][g-secrets]). The response to `update` or `patch` is the whole Secret |
 | R05 | Issue ServiceAccount tokens | core `serviceaccounts/token` | `create` | `critical-sensitive` | same | A credential for an existing ServiceAccount ([guidance][g-token]) |
 
 ### 5.3 Escalation paths
 
 | ID | Finding | API group, resources | Verbs | Level | Named | Why, and source |
 |---|---|---|---|---|---|---|
-| R06 | Run workloads | core `pods`, `replicationcontrollers`; `apps` `deployments`, `statefulsets`, `daemonsets`, `replicasets`; `batch` `jobs`, `cronjobs` | `create`; for all but `pods` also `update`, `patch` | `high` | medium | A new pod can mount the namespace's Secrets and run as any of its ServiceAccounts ([guidance][g-workload]) |
-| R07 | Enter running pods | core `pods/exec`, `pods/attach` | `get`, `create` | `high` | medium | Run commands with the pod's identity and data |
+| R06 | Run workloads | core `pods`, `replicationcontrollers`; `apps` `deployments`, `statefulsets`, `daemonsets`, `replicasets`; `batch` `jobs`, `cronjobs` | `create`, `update`, `patch` | `high` | medium | A new pod can mount the namespace's Secrets and run as any of its ServiceAccounts ([guidance][g-workload]). A running pod's image can be changed |
+| R07 | Enter running pods | core `pods/exec`, `pods/attach` | `get`, `create` | `high` | medium | Run commands with the pod's identity and data. Before Kubernetes 1.35, `get` is enough |
 | R07 | Enter running pods | core `pods/ephemeralcontainers` | `update`, `patch` | `high` | medium | Add a container to a running pod |
-| R08 | Impersonate other identities | core `serviceaccounts`; `authentication.k8s.io` `uids`, `userextras/*` | `impersonate`, `impersonate:*` | `high` | same | Gain another identity's rights ([guidance][g-imp]) |
+| R08 | Impersonate other identities | core `serviceaccounts`; `authentication.k8s.io` `uids`, `userextras/*` | `impersonate` | `high` | same | Gain another identity's rights ([guidance][g-imp]) |
 | R09 | Bind roles | `rbac.authorization.k8s.io` `roles`, `clusterroles` | `bind` | `high` | medium | Bypasses the check that stops granting rights you lack ([guidance][g-bind]) |
 | R10 | Escalate roles | `rbac.authorization.k8s.io` `roles`, `clusterroles` | `escalate` | `high` | medium | Bypasses the same check when editing roles ([guidance][g-escalate]) |
 | R11 | Change RBAC | `rbac.authorization.k8s.io` `roles`, `clusterroles`, `rolebindings`, `clusterrolebindings` | `create`, `update`, `patch` | `high` | medium | Hand the holder's own rights to others. Without `bind` or `escalate` the API server blocks granting more than the holder has ([docs][rbac-prevent]) |
-| R12 | Approve certificates | `certificates.k8s.io` `certificatesigningrequests/approval`; `signers` | `update`, `patch`; `approve` | `high` | medium | Part of issuing client certificates ([guidance][g-csr]) |
+| R12 | Approve certificate requests | `certificates.k8s.io` `certificatesigningrequests/approval` | `update`, `patch` | `high` | same | One half of issuing client certificates ([guidance][g-csr]) |
 | R13 | Create PersistentVolumes | core `persistentvolumes` | `create` | `high` | medium | `hostPath` volumes reach the node's filesystem ([guidance][g-pv]) |
-| R14 | Control admission webhooks | `admissionregistration.k8s.io` `validatingwebhookconfigurations`, `mutatingwebhookconfigurations` | `create`, `update`, `patch`, `delete` | `high` | medium | Read, and for mutating webhooks change, every admitted object ([guidance][g-webhook]) |
+| R14 | Control admission | `admissionregistration.k8s.io` `validatingwebhookconfigurations`, `mutatingwebhookconfigurations`, `validatingadmissionpolicies`, `validatingadmissionpolicybindings`, `mutatingadmissionpolicies`, `mutatingadmissionpolicybindings` | `create`, `update`, `patch`, `delete`, `deletecollection` | `high` | medium | Weaken security controls, or read and change admitted objects ([guidance][g-webhook]) |
 | R15 | Wildcard grant | any group, `*` resources; or any resource, `*` verbs | | `high` | medium | Also grants whatever is added later ([docs][rbac-wild]) |
+| R25 | Sign certificate requests | `certificates.k8s.io` `signers` | `approve` | `high` | same | The other half; names may select a whole domain |
+| R26 | Constrained impersonation | `authentication.k8s.io` `users`, `groups`, `serviceaccounts`, `uids`, `userextras/*`, `nodes` | `impersonate:*`, `impersonate-on:*` | `high` | same | Act as another identity, within the limits set ([docs][impersonation]) |
 
 ### 5.4 Change, removal and reading
 
 | ID | Finding | API group, resources | Verbs | Level | Named | Why |
 |---|---|---|---|---|---|---|
-| R16 | Irreversible deletion | core `namespaces`, `persistentvolumes`, `persistentvolumeclaims`, `secrets`, `nodes`; `apiextensions.k8s.io` `customresourcedefinitions` | `delete`, `deletecollection` | `critical-destructive` | medium, except `secrets`: same | Takes data or dependent objects with it |
+| R16 | Irreversible deletion | core `namespaces`, `persistentvolumes`, `persistentvolumeclaims`, `secrets`; `apiextensions.k8s.io` `customresourcedefinitions` | `delete`, `deletecollection` | `critical-destructive` | medium, except `secrets`: same | Takes data or dependent objects with it |
 | R17 | Delete objects | any other resource | `delete`, `deletecollection` | `medium` | same | Recoverable from manifests |
 | R18 | Change Namespaces | core `namespaces` | `update`, `patch` | `medium` | same | Labels drive Pod Security admission and network policy ([guidance][g-ns]) |
 | R19 | Reach workloads over the network | core `pods/portforward`, `pods/proxy`, `services/proxy` | `get`, `create` | `medium` | same | Reaches ports that network policy may otherwise protect |
 | R20 | Read ConfigMaps | core `configmaps` | `get`, `list`, `watch` | `medium` | same | Configuration that sometimes holds credentials by mistake |
 | R21 | Change objects | anything not listed above | any verb other than `get`, `list`, `watch`, `delete`, `deletecollection` | `medium` | same | Changes cluster state |
 | R22 | Read | anything not listed above | `get`, `list`, `watch` | `low` | same | |
-| R23 | Self-review | `authorization.k8s.io` `selfsubjectaccessreviews`, `selfsubjectrulesreviews`; `authentication.k8s.io` `selfsubjectreviews` | `create` | `low` | same | Asks about one's own rights; stores nothing. Overrides R21 |
-| R24 | Non-resource URLs | `nonResourceURLs` | `get`: `low`; others: `medium` | | same | |
+| R23 | Reviews that store nothing | `authorization.k8s.io` `selfsubjectaccessreviews`, `selfsubjectrulesreviews`, `subjectaccessreviews`, `localsubjectaccessreviews`; `authentication.k8s.io` `selfsubjectreviews`, `tokenreviews` | `create` | `low` | same | Asks a question; changes nothing |
+| R24 | Non-resource URLs | `nonResourceURLs` | `get`: `low`, or `medium` if the pattern reaches `/logs/` or `/debug/`; other verbs: `medium` | | same | |
 
-A more specific row replaces R21 and R22 for the permission it describes. A PolicyRule with wildcards matches every row it could authorize, and all of them are reported, except that R01 alone is reported for a rule that matches it.
+A more specific row replaces R17, R21 and R22 for the permission it describes. A PolicyRule with wildcards matches every row it could authorize, and all of them are reported, together with R17, R21 or R22 for what no row lists. The exception: for a rule that matches R01, R01 alone is reported.
 
 ### 5.5 Combinations
 
@@ -103,11 +108,11 @@ Evaluated over all the rules that apply to the same scope, whether they come fro
 
 | ID | Finding | Needs all of | Level | Why |
 |---|---|---|---|---|
-| C1 | Grant any role to anyone | R09 (`bind`) and `create` or `update` on `rolebindings` or `clusterrolebindings` | `critical-destructive` | Can bind `cluster-admin` in that scope |
-| C2 | Write any permission into a role | R10 (`escalate`) and `create`, `update` or `patch` on `roles` or `clusterroles` | `critical-destructive` | No limit on what the role grants |
-| C3 | Mint client certificates | `create` on `certificatesigningrequests` and R12 | `critical-destructive` | A certificate for any user name or group ([guidance][g-csr]) |
+| C1 | Grant any role to anyone | `bind` on `clusterroles` with `create`, `update` or `patch` on `rolebindings` or `clusterrolebindings`; or `bind` on `roles` with the same on `rolebindings` | `critical-destructive` | Can bind `cluster-admin` in that scope |
+| C2 | Write any permission into a role | `escalate` with `update` or `patch`, both on `roles` or both on `clusterroles` | `critical-destructive` | Changes a role that is already bound, with no limit |
+| C3 | Mint client certificates | `create` on `certificatesigningrequests`, R12 and R25 | `critical-destructive` | A certificate for almost any user or group; admission refuses `system:masters` ([guidance][g-csr]) |
 
-A combination limited by `resourceNames` on its `bind` or `escalate` part is reported at `high`.
+A combination limited by `resourceNames` on its `bind` or `escalate` part is reported at `high`. Where R01 applies, combinations are not repeated.
 
 ## 6. Binding rules
 
@@ -118,12 +123,11 @@ A binding reports the role's findings as they apply in the binding's scope, and 
 | B01 | Anyone, without signing in | Group `system:unauthenticated` or User `system:anonymous` | Role significant: at least `high`. Otherwise `low` |
 | B02 | Every signed-in user | Group `system:authenticated` | Role significant: at least `high`. Otherwise `low` |
 | B03 | Every ServiceAccount, or every one in a namespace | Group `system:serviceaccounts` or `system:serviceaccounts:<namespace>` | Role significant: at least `high`. Otherwise `low` |
-| B04 | Superuser group | Group `system:masters` | `critical-destructive`: members bypass RBAC entirely ([guidance][g-masters]) |
-| B05 | Default ServiceAccount | ServiceAccount `default` with a significant role | `low`: every pod that names no ServiceAccount gets it |
+| B04 | Superuser group | Group `system:masters` | `critical-destructive`: members bypass RBAC entirely, everywhere, whatever this binding says ([guidance][g-masters]) |
 | B06 | Literal `*` in a subject name | | `low`, "probably a mistake": names are compared literally, so it is not a wildcard ([source][subjects]) |
-| B07 | Role not available | The role does not exist or cannot be read | Rating is **unknown**, or "at least" the level the subject findings reach |
+| B07 | Role not available | The role does not exist or cannot be read | B01 to B03 are `low`. The rating is **unknown** without findings, else "at least" the highest one |
 
-There is no finding for the name of a role. A role called `cluster-admin` is judged by its rules.
+B05 is withdrawn: it could not change a rating. There is no finding for the name of a role. A role called `cluster-admin` is judged by its rules.
 
 ## 7. Principals
 
@@ -131,7 +135,7 @@ There is no finding for the name of a role. A role called `cluster-admin` is jud
 |---|---|
 | P1 | A principal's permissions are the union of every binding that applies to it, including through groups it always has: `system:authenticated` for users and ServiceAccounts, and `system:serviceaccounts` and `system:serviceaccounts:<namespace>` for ServiceAccounts. Anonymous requests have `system:unauthenticated`. |
 | P2 | Other group memberships of users are not visible in RBAC and are not guessed. |
-| P3 | A ServiceAccount is identified by namespace and name. A RoleBinding subject without a namespace means the binding's namespace ([source][subjects]). Users and groups have no namespace. |
+| P3 | A ServiceAccount is identified by namespace and name. A User subject named `system:serviceaccount:<namespace>:<name>` is that same ServiceAccount. A RoleBinding subject without a namespace means the binding's namespace; in a ClusterRoleBinding it matches nothing ([source][subjects]). Users and groups have no namespace. |
 | P4 | Scope is kept per grant. Permissions from different namespaces are not merged, and combinations (5.5) need their parts in an overlapping scope. |
 | P5 | The rating is the highest finding. If any applying role is unavailable, the rating is shown as "at least" that level, or **unknown** if there are no findings. |
 
@@ -147,20 +151,26 @@ For a given resource, list every subject for which some applicable binding match
 | E2 | Each finding shows the PolicyRules that triggered it: API groups, resources, resource names and verbs. |
 | E3 | It shows where they come from: role, binding and scope. |
 | E4 | When something could not be read, it says so. Missing data never lowers a rating silently. |
-| E5 | No findings is shown as "No findings", not "safe", with a link to section 1's limits. |
+| E5 | No findings is shown as "No findings", not "safe", in a neutral colour, with a note that not every risk is checked. |
 
-## 10. Open decisions
+## 10. Built-in objects
 
-Each has a proposed answer above. Change the table first, then the code.
+| ID | Rule |
+|---|---|
+| F1 | An object is built-in if it has the label `kubernetes.io/bootstrapping: rbac-defaults`, which the API server puts on the roles and bindings it creates. A principal is built-in if every binding that names it is. |
+| F2 | Built-in objects are analysed and rated exactly like any other. |
+| F3 | Users can filter built-in objects out, or show only them. They are shown by default. |
 
-| # | Question | Proposed | Alternative |
-|---|---|---|---|
-| D1 | Is every `delete` critical? | No: only where loss is irreversible (R16, R17) | Any delete is `critical-destructive` |
-| D2 | How sensitive are ConfigMaps? | `medium` to read (R20) | `critical-sensitive`, like Secrets |
-| D3 | Is reading ServiceAccount objects sensitive? | No, `low`: they hold no credential. R05 covers tokens | `critical-sensitive` |
-| D4 | Is running workloads `high` or `critical-sensitive`? | `high` (R06): it needs a further step to get the secret | Critical, since it reaches every Secret in the namespace |
-| D5 | Do the level names mix two things (destructive, sensitive)? | Keep the six names | One scale: critical, high, medium, low |
-| D6 | Should built-in `system:` roles and bindings be marked? | Rate them like any other | Label them as built-in so reviewers can filter |
+## 11. Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | Is every `delete` critical? | No: only where loss is irreversible (R16, R17) |
+| D2 | How sensitive are ConfigMaps? | `medium` to read (R20) |
+| D3 | Is reading ServiceAccount objects sensitive? | No, `low`: they hold no credential. R05 covers tokens |
+| D4 | Is running workloads `high` or `critical-sensitive`? | `high` (R06): it needs a further step to get the secret |
+| D5 | Do the level names mix two things? | Keep the six names |
+| D6 | Should built-in roles and bindings be treated differently? | Rated like any other, and filterable (section 10) |
 
 ## Sources
 
@@ -168,6 +178,8 @@ Each has a proposed answer above. Change the table first, then the code.
 - [subjects]: how it matches subjects and resolves role references
 - Kubernetes documentation: [RBAC][rbac] and [RBAC good practices][good]
 
+[escalation]: https://github.com/kubernetes/kubernetes/blob/master/pkg/registry/rbac/escalation_check.go
+[impersonation]: https://kubernetes.io/docs/reference/access-authn-authz/user-impersonation/
 [eval]: https://github.com/kubernetes/kubernetes/blob/master/pkg/apis/rbac/v1/evaluation_helpers.go
 [subjects]: https://github.com/kubernetes/kubernetes/blob/master/pkg/registry/rbac/validation/rule.go
 [rbac]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
