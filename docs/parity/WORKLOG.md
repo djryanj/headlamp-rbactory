@@ -254,7 +254,7 @@ The reviewer found no severe regression, but: several `verify-rules.mjs` checks 
 
 ## Who can access a resource (F7)
 
-- The page is called "Access audit" (user's choice), with a line saying it shows who can access, not who has: in Kubernetes "audit" usually means the API server's audit log.
+- The page is called "Access Audit" (user's choice), with a line saying it shows who can access, not who has: in Kubernetes "audit" usually means the API server's audit log.
 - Rules section 8 was one paragraph; it now has W1 to W7. Two choices a reviewer may want to change: group members are not listed again under their own names (a group's row stands for them), and the level rates the access to the resource asked about, not the whole role, so R01 never appears here.
 - Deviation from the original: the original asks the backend about one existing object. This asks about a resource, optionally narrowed by verb, namespace and name, from the RBAC lists in the browser.
 - The list loading and its notices moved from the Principals page into `useRbacData`. This found a case where a list failure that could not be tied to a cluster left ratings unmarked; fixed.
@@ -265,23 +265,23 @@ The reviewer found no severe regression, but: several `verify-rules.mjs` checks 
 
 A reviewer with no context reported these, and all are fixed, with tests:
 
-- Allowed namespaces: Principals and Access audit read Roles and RoleBindings only there, and showed the result as complete (E6).
+- Allowed namespaces: Principals and Access Audit read Roles and RoleBindings only there, and showed the result as complete (E6).
 - C1 missed editing a ClusterRoleBinding other than `cluster-admin` that grants it, such as kubeadm's. Any named one now counts (D7).
 - A RoleBinding also grants `watch` on its own Namespace (S2). R03 treated a *user* named `system:masters` like the group.
-- Access audit: a group chosen with a suggestion stayed for the next resource, and nothing said the resource was in the core group; "Built-in" looked only at the bindings that answered; R15 was reported; verbs that grant nothing were listed; a `*` limited to names looked unlimited; unreadable roles were not named.
+- Access Audit: a group chosen with a suggestion stayed for the next resource, and nothing said the resource was in the core group; "Built-in" looked only at the bindings that answered; R15 was reported; verbs that grant nothing were listed; a `*` limited to names looked unlimited; unreadable roles were not named.
 - The "Why?" dialogs kept a copy of the row, so an update did not reach them.
 - `locales/en/translation_old.json` had been committed.
 
 It also showed that `compare-rules.mjs` passed with four serious faults planted at once: it checked only that the subject appeared in a "who can" answer, never checked R15, compared IDs without the resources and verbs behind them, and had one user with one binding per case. It now uses users, groups and ServiceAccounts with up to two bindings, goes through `listPrincipals`, and checks verbs, coverage, R15 and three namespaces. Each of the four faults is now caught. Default cases per seed went from 600 to 200, because each costs more. Levels are still not compared.
 
-Not fixed: custom cluster-scoped resources are taken as namespaced (S5), so Access audit can list RoleBinding subjects for them, and does not say so. A dropped watch in Headlamp might leave pages stale; not verified.
+Not fixed: custom cluster-scoped resources are taken as namespaced (S5), so Access Audit can list RoleBinding subjects for them, and does not say so. A dropped watch in Headlamp might leave pages stale; not verified.
 
 ## Reports (F16, F17)
 
 - The original had a YAML access report on its resource view; this log had missed it. Its report pasted names into YAML unescaped, and said nothing about what it could not read.
-- Two reports, specified in rules section 12: one for the question on the Access audit page, and one for every permission rated high or higher. Markdown for people, CSV for spreadsheets; both made in the browser with no new dependency.
+- Two reports, specified in rules section 12: one for the question on the Access Audit page, and one for every permission rated high or higher. Markdown for people, CSV for spreadsheets; both made in the browser with no new dependency.
 - The sensitive set is not a second list: it is the section 5 rows rated high or higher.
-- Extending the comparison to the report found that asking about `userextras/*` found nothing, because a rule written that way grants nothing. Fixed; this also affected typing it on the Access audit page.
+- Extending the comparison to the report found that asking about `userextras/*` found nothing, because a rule written that way grants nothing. Fixed; this also affected typing it on the Access Audit page.
 - A report of the whole cluster repeats `cluster-admin` holders in every part. Kept: it is true, and the summary table puts them first.
 - Built-in controllers hold many of these permissions, so a real cluster's sensitive report is long. There is no filter for built-in subjects in the file; CSV can be filtered in a spreadsheet, Markdown cannot.
 - Dependencies: none added. `tsconfig.json` now sets `resolveJsonModule`, to put the plugin's version in a report.

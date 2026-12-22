@@ -264,7 +264,7 @@ export default function AccessAuditPage() {
   const field = { size: 'small' as const, sx: { minWidth: '14em' } };
 
   return (
-    <SectionBox title={t('Access audit')}>
+    <SectionBox title={t('Access Audit')}>
       <Typography variant="body2">
         {t('Who the roles and bindings let access a resource, not who has accessed it')}
       </Typography>

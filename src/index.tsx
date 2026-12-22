@@ -45,7 +45,7 @@ registerRoute({
 registerSidebarEntry({
   parent: 'security',
   name: 'rbactoryAccessAudit',
-  label: 'Access audit',
+  label: 'Access Audit',
   url: '/rbactory/access-audit',
 });
 registerRoute({
