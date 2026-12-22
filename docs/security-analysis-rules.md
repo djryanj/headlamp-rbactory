@@ -16,7 +16,7 @@ All rules below are evaluated the way the Kubernetes RBAC authorizer evaluates t
 |---|---|
 | M1 | A verb matches if the PolicyRule lists it or lists `*`. |
 | M2 | An API group matches if the PolicyRule lists it or lists `*`. `""` is the core group only. A resource with the same name in another group is a different resource. |
-| M3 | A resource matches if the PolicyRule lists it, lists `*`, or, for a subresource, lists `*/<subresource>`. `pods` does not match `pods/exec`. `*` matches every resource and subresource. |
+| M3 | A resource matches if the PolicyRule lists it, lists `*`, or, for a subresource, lists `*/<subresource>`. `pods` does not match `pods/exec`. `*` matches every resource and subresource. There is no `<resource>/*`: a PolicyRule written that way grants nothing. |
 | M4 | An empty or absent `resourceNames` matches every object. A non-empty one matches only those objects. On a top-level resource it does not by itself grant `create` or `deletecollection` ([docs][rbac-names]), so those verbs raise no finding. (Server-side apply can create a named object, but needs `patch` as well, which is reported.) |
 | M5 | A non-resource URL matches exactly, or by a trailing `*` as a prefix. |
 | M6 | Permissions are additive. There are no deny rules, so nothing elsewhere reduces what a rule grants. |
@@ -29,7 +29,7 @@ In the tables below, `userextras/*` means any subresource of `userextras`, and a
 | ID | Scope rule |
 |---|---|
 | S1 | A ClusterRoleBinding grants the role's rules in every namespace and on cluster-scoped resources. |
-| S2 | A RoleBinding grants them only in its own namespace, also when it refers to a ClusterRole. Permissions on cluster-scoped resources and non-resource URLs then have no effect and raise no finding, with two exceptions: the binding's own Namespace object (`get`, `update`, `patch`, `delete`), and `bind` on `clusterroles`, which the API server checks in the RoleBinding's namespace ([source][escalation]). |
+| S2 | A RoleBinding grants them only in its own namespace, also when it refers to a ClusterRole. Permissions on cluster-scoped resources and non-resource URLs then have no effect and raise no finding, with two exceptions: the binding's own Namespace object (`get`, `update`, `patch`, `delete`, and its `status` and `finalize` subresources), and `bind` on `clusterroles`, which the API server checks in the RoleBinding's namespace ([source][escalation]). |
 | S3 | A Role or ClusterRole that is looked at on its own is rated by what it would grant where it can be bound. |
 | S4 | Scope is shown with every rating ("in namespace X", "cluster-wide"). It is not a finding and does not change the level. |
 | S5 | The built-in cluster-scoped resources are known. A resource that is not in that list, including every custom resource, is assumed namespaced, so it is never dropped. |
@@ -65,26 +65,28 @@ The rating of a role, binding or principal is the highest level among its findin
 
 | ID | Finding | API group, resources | Verbs | Level | Named | Why, and source |
 |---|---|---|---|---|---|---|
-| R04 | Read Secrets | core `secrets` | `get`, `list`, `watch`, `update`, `patch` | `critical-sensitive` | same | `list` and `watch` reveal contents as `get` does ([guidance][g-secrets]). The response to `update` or `patch` is the whole Secret |
+| R04 | Read Secrets | core `secrets` | `get`, `list`, `watch`, `update`, `patch`, `deletecollection` | `critical-sensitive` | same | `list` and `watch` reveal contents as `get` does ([guidance][g-secrets]). `update`, `patch` and `deletecollection` answer with the Secrets themselves |
 | R05 | Issue ServiceAccount tokens | core `serviceaccounts/token` | `create` | `critical-sensitive` | same | A credential for an existing ServiceAccount ([guidance][g-token]) |
 
 ### 5.3 Escalation paths
 
 | ID | Finding | API group, resources | Verbs | Level | Named | Why, and source |
 |---|---|---|---|---|---|---|
-| R06 | Run workloads | core `pods`, `replicationcontrollers`; `apps` `deployments`, `statefulsets`, `daemonsets`, `replicasets`; `batch` `jobs`, `cronjobs` | `create`, `update`, `patch` | `high` | medium | A new pod can mount the namespace's Secrets and run as any of its ServiceAccounts ([guidance][g-workload]). A running pod's image can be changed |
+| R06 | Run workloads | core `pods`, `replicationcontrollers`; `apps` `deployments`, `statefulsets`, `daemonsets`, `replicasets`; `batch` `jobs`, `cronjobs` | `create`, `update`, `patch` | `high` | same | A new pod can mount the namespace's Secrets and run as any of its ServiceAccounts ([guidance][g-workload]). Changing one named workload can do the same |
 | R07 | Enter running pods | core `pods/exec`, `pods/attach` | `get`, `create` | `high` | medium | Run commands with the pod's identity and data. Before Kubernetes 1.35, `get` is enough |
 | R07 | Enter running pods | core `pods/ephemeralcontainers` | `update`, `patch` | `high` | medium | Add a container to a running pod |
 | R08 | Impersonate other identities | core `serviceaccounts`; `authentication.k8s.io` `uids`, `userextras/*` | `impersonate` | `high` | same | Gain another identity's rights ([guidance][g-imp]) |
-| R09 | Bind roles | `rbac.authorization.k8s.io` `roles`, `clusterroles` | `bind` | `high` | medium | Bypasses the check that stops granting rights you lack ([guidance][g-bind]) |
+| R09 | Bind roles | `rbac.authorization.k8s.io` `roles`, `clusterroles` | `bind` | `high` | medium; `same` if the names include the ClusterRole `cluster-admin` | Bypasses the check that stops granting rights you lack ([guidance][g-bind]) |
 | R10 | Escalate roles | `rbac.authorization.k8s.io` `roles`, `clusterroles` | `escalate` | `high` | medium | Bypasses the same check when editing roles ([guidance][g-escalate]) |
 | R11 | Change RBAC | `rbac.authorization.k8s.io` `roles`, `clusterroles`, `rolebindings`, `clusterrolebindings` | `create`, `update`, `patch` | `high` | medium | Hand the holder's own rights to others. Without `bind` or `escalate` the API server blocks granting more than the holder has ([docs][rbac-prevent]) |
 | R12 | Approve certificate requests | `certificates.k8s.io` `certificatesigningrequests/approval` | `update`, `patch` | `high` | same | One half of issuing client certificates ([guidance][g-csr]) |
 | R13 | Create PersistentVolumes | core `persistentvolumes` | `create` | `high` | medium | `hostPath` volumes reach the node's filesystem ([guidance][g-pv]) |
 | R14 | Control admission | `admissionregistration.k8s.io` `validatingwebhookconfigurations`, `mutatingwebhookconfigurations`, `validatingadmissionpolicies`, `validatingadmissionpolicybindings`, `mutatingadmissionpolicies`, `mutatingadmissionpolicybindings` | `create`, `update`, `patch`, `delete`, `deletecollection` | `high` | medium | Weaken security controls, or read and change admitted objects ([guidance][g-webhook]) |
+| R27 | Redirect an API group | `apiregistration.k8s.io` `apiservices` | `create`, `update`, `patch` | `high` | same | Sends requests for an API group, and what is in them, to a chosen service ([docs][aggregation]) |
 | R15 | Wildcard grant | any group, `*` resources; or any resource, `*` verbs | | `high` | medium | Also grants whatever is added later ([docs][rbac-wild]) |
 | R25 | Sign certificate requests | `certificates.k8s.io` `signers` | `approve` | `high` | same | The other half; names may select a whole domain |
-| R26 | Constrained impersonation | `authentication.k8s.io` `users`, `groups`, `serviceaccounts`, `uids`, `userextras/*`, `nodes` | `impersonate:*`, `impersonate-on:*` | `high` | same | Act as another identity, within the limits set ([docs][impersonation]) |
+| R26 | Constrained impersonation: identity | `authentication.k8s.io` `users`, `groups`, `serviceaccounts`, `uids`, `userextras/*`, `nodes` | `impersonate:*` | `high` | same | Act as another identity, for the actions that R28 allows ([docs][impersonation]) |
+| R28 | Constrained impersonation: actions | any resource | `impersonate-on:*`, written out; a `*` verb is left to R15 | `medium` | same | Which actions may be done while impersonating. Takes effect only with R26 ([docs][impersonation]) |
 
 ### 5.4 Change, removal and reading
 
@@ -98,7 +100,7 @@ The rating of a role, binding or principal is the highest level among its findin
 | R21 | Change objects | anything not listed above | any verb other than `get`, `list`, `watch`, `delete`, `deletecollection` | `medium` | same | Changes cluster state |
 | R22 | Read | anything not listed above | `get`, `list`, `watch` | `low` | same | |
 | R23 | Reviews that store nothing | `authorization.k8s.io` `selfsubjectaccessreviews`, `selfsubjectrulesreviews`, `subjectaccessreviews`, `localsubjectaccessreviews`; `authentication.k8s.io` `selfsubjectreviews`, `tokenreviews` | `create` | `low` | same | Asks a question; changes nothing |
-| R24 | Non-resource URLs | `nonResourceURLs` | `get`: `low`, or `medium` if the pattern reaches `/logs/` or `/debug/`; other verbs: `medium` | | same | |
+| R24 | Non-resource URLs | `nonResourceURLs` | `get`: `low`, or `medium` if the pattern reaches `/logs`, `/debug` or anything under them; other verbs: `medium` | | same | |
 
 A more specific row replaces R17, R21 and R22 for the permission it describes. A PolicyRule with wildcards matches every row it could authorize, and all of them are reported, together with R17, R21 or R22 for what no row lists. The exception: for a rule that matches R01, R01 alone is reported.
 
@@ -108,11 +110,11 @@ Evaluated over all the rules that apply to the same scope, whether they come fro
 
 | ID | Finding | Needs all of | Level | Why |
 |---|---|---|---|---|
-| C1 | Grant any role to anyone | `bind` on `clusterroles` with `create`, `update` or `patch` on `rolebindings` or `clusterrolebindings`; or `bind` on `roles` with the same on `rolebindings` | `critical-destructive` | Can bind `cluster-admin` in that scope |
-| C2 | Write any permission into a role | `escalate` with `update` or `patch`, both on `roles` or both on `clusterroles` | `critical-destructive` | Changes a role that is already bound, with no limit |
-| C3 | Mint client certificates | `create` on `certificatesigningrequests`, R12 and R25 | `critical-destructive` | A certificate for almost any user or group; admission refuses `system:masters` ([guidance][g-csr]) |
+| C1 | Grant any role to anyone | `bind` on `clusterroles` with `create` on `rolebindings` or `clusterrolebindings`, or with `update` or `patch` on `clusterrolebindings` (all names, or `cluster-admin`) | `critical-destructive` | Can bind `cluster-admin`, or add subjects to the binding that already grants it. `roleRef` cannot be changed, so editing RoleBindings is not enough ([docs][rbac]) |
+| C2 | Write any permission into a role | `escalate` with `update` or `patch`, both on `roles` or both on `clusterroles`, able to name the same object | `critical-destructive` | Changes a role that is already bound, with no limit |
+| C3 | Mint client certificates | `create` on `certificatesigningrequests`, R12, and R25 for the signer `kubernetes.io/kube-apiserver-client` (no names, that name, or `kubernetes.io/*`) | `critical-destructive` | A certificate for almost any user or group; admission refuses `system:masters` ([guidance][g-csr]) |
 
-A combination limited by `resourceNames` on its `bind` or `escalate` part is reported at `high`. Where R01 applies, combinations are not repeated.
+A combination limited by `resourceNames` on its `bind` or `escalate` part is reported at `high`, except `bind` naming `cluster-admin`. Where R01 applies, combinations are not repeated.
 
 ## 6. Binding rules
 
@@ -136,9 +138,10 @@ B05 is withdrawn: it could not change a rating. There is no finding for the name
 | P1 | A principal's permissions are the union of every binding that applies to it, including through groups it always has: `system:authenticated` for users and ServiceAccounts, and `system:serviceaccounts` and `system:serviceaccounts:<namespace>` for ServiceAccounts. Anonymous requests have `system:unauthenticated`. |
 | P2 | Other group memberships of users are not visible in RBAC and are not guessed. |
 | P3 | A ServiceAccount is identified by namespace and name. A User subject named `system:serviceaccount:<namespace>:<name>` is that same ServiceAccount. A RoleBinding subject without a namespace means the binding's namespace; in a ClusterRoleBinding it matches nothing ([source][subjects]). Users and groups have no namespace. |
-| P4 | Scope is kept per grant. Permissions from different namespaces are not merged, and combinations (5.5) need their parts in an overlapping scope. |
+| P4 | Scope is kept per grant. Permissions from different namespaces are not merged, and combinations (5.5) need their parts in an overlapping scope. A combination that one role already reports is not repeated; otherwise it names the roles and bindings it comes from. |
 | P5 | The rating is the highest finding. If any applying role is unavailable, the rating is shown as "at least" that level, or **unknown** if there are no findings. |
-| P6 | `system:masters` is always listed as a principal, with B04, even when no binding names it. The reason shown must say that the rating comes from the group itself and not from a role or binding. |
+| P6 | `system:masters` is always listed as a principal, with B04, even when no binding names it. The reason shown must say that the rating comes from the group itself and not from a role or binding. It is built-in when nothing but built-in bindings, or none, name it. |
+| P7 | A principal that is itself the subject of B01, B02, B03 or B06 carries that finding, at `high` if what it gets is significant and `low` otherwise (B06 stays `low`). Other members of a group do not repeat it; their grants name the group. |
 
 ## 8. Who can access a resource
 
@@ -151,7 +154,7 @@ For a given resource, list every subject for which some applicable binding match
 | E1 | Each finding shows its rule ID, level, title and a plain-language reason. |
 | E2 | Each finding shows the PolicyRules that triggered it: API groups, resources, resource names and verbs. |
 | E3 | It shows where they come from: role, binding and scope. |
-| E4 | When something could not be read, it says so. Missing data never lowers a rating silently. |
+| E4 | When something could not be read, it says so, naming the role. Missing data never lowers a rating silently. |
 | E5 | No findings is shown as "No findings", not "safe", in a neutral colour, with a note that not every risk is checked. |
 
 ## 10. Built-in objects
@@ -180,6 +183,7 @@ For a given resource, list every subject for which some applicable binding match
 - Kubernetes documentation: [RBAC][rbac] and [RBAC good practices][good]
 
 [escalation]: https://github.com/kubernetes/kubernetes/blob/master/pkg/registry/rbac/escalation_check.go
+[aggregation]: https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/apiserver-aggregation/
 [impersonation]: https://kubernetes.io/docs/reference/access-authn-authz/user-impersonation/
 [eval]: https://github.com/kubernetes/kubernetes/blob/master/pkg/apis/rbac/v1/evaluation_helpers.go
 [subjects]: https://github.com/kubernetes/kubernetes/blob/master/pkg/registry/rbac/validation/rule.go
