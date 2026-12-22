@@ -14,7 +14,27 @@
  * limitations under the License.
  */
 
-import { registerResourceTableColumnsProcessor } from '@kinvolk/headlamp-plugin/lib';
+import {
+  registerResourceTableColumnsProcessor,
+  registerRoute,
+  registerSidebarEntry,
+} from '@kinvolk/headlamp-plugin/lib';
+import PrincipalsPage from './components/Principals/PrincipalsPage';
 import { addRiskColumn } from './components/RiskBadge/riskColumn';
 
 registerResourceTableColumnsProcessor(addRiskColumn);
+
+// Sidebar labels are set outside React, where there is no plugin translator.
+registerSidebarEntry({
+  parent: 'security',
+  name: 'rbactoryPrincipals',
+  label: 'Principals',
+  url: '/rbactory/principals',
+});
+registerRoute({
+  path: '/rbactory/principals',
+  sidebar: 'rbactoryPrincipals',
+  name: 'rbactoryPrincipals',
+  exact: true,
+  component: PrincipalsPage,
+});

@@ -1,0 +1,128 @@
+/*
+ * Copyright 2026 The Kubernetes Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import PrincipalsPage from './PrincipalsPage';
+
+interface List {
+  items: unknown[] | null;
+  errors: unknown[] | null;
+}
+let lists: Record<'Role' | 'ClusterRole' | 'RoleBinding' | 'ClusterRoleBinding', List>;
+
+vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, string>) =>
+      key.replace(/{{(\w+)}}/g, (_, name) => values?.[name] ?? ''),
+  }),
+  K8s: {
+    ResourceClasses: {
+      Role: { useList: () => lists.Role },
+      ClusterRole: { useList: () => lists.ClusterRole },
+      RoleBinding: { useList: () => lists.RoleBinding },
+      ClusterRoleBinding: { useList: () => lists.ClusterRoleBinding },
+    },
+  },
+}));
+
+// Headlamp's components, reduced to what these tests read.
+vi.mock('@kinvolk/headlamp-plugin/lib/CommonComponents', () => ({
+  SectionBox: ({ title, children }: any) => (
+    <section>
+      <h1>{title}</h1>
+      {children}
+    </section>
+  ),
+  Loader: ({ title }: any) => <p>{title}</p>,
+  Link: ({ routeName, params, children }: any) => (
+    <a href={[routeName, params.namespace, params.name].filter(Boolean).join('/')}>{children}</a>
+  ),
+  Table: ({ columns, data }: any) => (
+    <table>
+      <tbody>
+        {data.map((row: any, i: number) => (
+          <tr key={i}>
+            {columns.map((c: any) => (
+              <td key={c.header}>
+                {c.Cell ? <c.Cell row={{ original: row }} /> : c.accessorFn(row)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ),
+}));
+
+const list = (...items: unknown[]): List => ({ items, errors: null });
+const forbidden: List = { items: null, errors: [new Error('forbidden')] };
+const object = (kind: string, name: string, namespace: string | undefined, rest: object) => ({
+  kind,
+  cluster: 'c',
+  metadata: { name, namespace },
+  ...rest,
+});
+const subjects = [{ kind: 'User', name: 'ann' }];
+
+beforeEach(() => {
+  lists = {
+    Role: list(
+      object('Role', 'secrets', 'demo', {
+        rules: [{ resources: ['secrets'], verbs: ['get'] }],
+      })
+    ),
+    ClusterRole: list(),
+    RoleBinding: list(
+      object('RoleBinding', 'b', 'demo', { roleRef: { kind: 'Role', name: 'secrets' }, subjects })
+    ),
+    ClusterRoleBinding: list(),
+  };
+});
+afterEach(cleanup);
+
+describe('PrincipalsPage', () => {
+  it('shows each subject with its bindings, roles and risk', () => {
+    render(<PrincipalsPage />);
+    const row = screen.getByRole('row');
+    expect(row).toHaveTextContent('User');
+    expect(row).toHaveTextContent('ann');
+    expect(within(row).getByRole('link', { name: 'demo/secrets' })).toHaveAttribute(
+      'href',
+      'role/demo/secrets'
+    );
+    expect(within(row).getByRole('link', { name: 'b' })).toHaveAttribute(
+      'href',
+      'roleBinding/demo/b'
+    );
+    expect(row).toHaveTextContent('Critical (sensitive)');
+  });
+
+  it('waits until every list has answered', () => {
+    lists.Role = { items: null, errors: null };
+    render(<PrincipalsPage />);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('says what it could not read, and shows the rest', () => {
+    lists.Role = forbidden;
+    lists.ClusterRoleBinding = forbidden;
+    render(<PrincipalsPage />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Roles, ClusterRoleBindings');
+    expect(screen.getByRole('row')).toHaveTextContent('Unknown');
+  });
+});

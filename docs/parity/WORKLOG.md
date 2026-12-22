@@ -105,3 +105,16 @@ Tests first, then the ports; the differential script covers both with 0 differen
 **Original behaviour preserved, may look odd:** the public-access issue repeats a group name once per grant; "Unrestricted Delete Access" is raised for any delete grant, however narrow.
 
 **Status changes:** L3 and L4 `todo` to `parity`.
+
+## 2026-12-22: Principals page (F5, L15)
+
+A new page under Security, at `/rbactory/principals`, built on `listPrincipals`. Tests first.
+
+**Deviations from the Go backend**
+- It kept a principal's roles by `kind:name`, so same-named Roles in different namespaces collapsed and only one was analysed. Roles are now kept by identity.
+- A service account subject without a namespace takes the binding's namespace. Users and groups ignore any namespace.
+- "Cluster-Wide Scope" is shown only when a ClusterRoleBinding grants the ClusterRole.
+
+**Verified in Headlamp:** the page renders in light and dark without page errors, and its role and binding links open Headlamp's details panel. Forbidden lists are covered by unit tests only on this page. Performance was measured on the pure join, not in the browser.
+
+**Status changes:** F5 and L15 `todo` to `spike`.

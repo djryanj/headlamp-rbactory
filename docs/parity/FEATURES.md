@@ -39,7 +39,7 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 | L12 | Preset roles (view, edit, admin, cluster-admin, developer, cicd, monitoring) | FE `utils/presetRoles.ts` | | `todo` | Compare against Headlamp's built-in `view`/`edit`/`admin` ClusterRoles before keeping all seven |
 | L13 | Resource metadata and categories | FE `utils/resourceMetadata.ts`, `utils/clusterResourceTransformer.ts` | | `todo` | |
 | L14 | Common CRD catalogue | FE `utils/commonCRDs.ts` | | `todo` | Candidate to replace with live CRD discovery from the cluster |
-| L15 | Principal and relationship graph join (roles, bindings, subjects) | BE `internal/k8s/rbac_analyzer.go`, `rbac.go` | `src/rbac/graph/` | `todo` | Started: `roleRef.ts` joins a binding to its role (`roleRef.test.ts`). Moves client-side; the Go service is dropped (D1). Check performance on a large fixture |
+| L15 | Principal and relationship graph join (roles, bindings, subjects) | BE `internal/k8s/rbac_analyzer.go`, `rbac.go` | `src/rbac/graph/` | `spike` | Moves client-side; the Go service is dropped (D1). `listPrincipals` and `resolveRoleRef`, with `principals.test.ts`, `roleRef.test.ts`; 5,000 bindings and 2,000 roles in under 1 s in the test. Resource-access join not done |
 
 ## B. Read and explore features
 
@@ -49,7 +49,7 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 | F2 | List ClusterRoleBindings / RoleBindings | FE `RBACBrowser`; BE `GET /clusterrolebindings` | | `host` + `todo` | As F1 |
 | F3 | Role detail with rules table | FE `RelationshipViews/RoleRelationshipView.tsx`; BE `GET /clusterroles/{name}` | | `todo` | Candidate: `registerDetailsViewSection` on Role / ClusterRole |
 | F4 | Binding relationship view (binding to role to subjects) | FE `RelationshipViews/BindingRelationshipView.tsx`; BE `GET /relationships/{kind}/{name}` | | `todo` | Candidate: details section on bindings |
-| F5 | Principal list (users, groups, service accounts) with effective permissions | FE `RBACBrowser/components/PrincipalCard.tsx`; BE `GET /principals` | | `todo` | Headline feature for the demo |
+| F5 | Principal list (users, groups, service accounts) with effective permissions | FE `RBACBrowser/components/PrincipalCard.tsx`; BE `GET /principals` | `src/components/Principals/` | `spike` | Lists each subject with bindings, roles and risk; `PrincipalsPage.test.tsx`; checked in Headlamp on `kind`. Missing: a permissions (resource and verb) view, and grants through implicit groups such as `system:authenticated` are not added to users. Sidebar label is English only; the story has not been viewed |
 | F6 | Principal relationship view (everything a subject is bound to) | FE `RelationshipViews/PrincipalRelationshipView.tsx` | | `todo` | |
 | F7 | Resource access view ("who can access this resource") | FE `RelationshipViews/ResourceAccessView.tsx`; BE `GET /resources/{type}/{ns}/{name}/access` | | `todo` | Client-side approximation from RBAC lists, and/or SubjectAccessReview |
 | F8 | Resource list for the access view (types and instances) | FE `RBACBrowser/components/KubernetesResourceCard.tsx`; BE `GET /resources`, `/resources/types` | | `todo` | Headlamp already knows resource kinds |

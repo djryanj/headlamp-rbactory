@@ -44,15 +44,16 @@ Then open http://localhost:4466/c/kind-rbactory/roles.
 
 Branch `spike/headlamp-port`. Commits so far: scaffold + docs, role analysis port (L1, L5), a worklog fix, and the devcontainer with this handoff. `git log --oneline` shows them.
 
-- Done: L1, L2 and L5 (`parity`, see `scripts/differential-analysis.mjs`), and S6, a Risk column on the Roles and Role Bindings tables, checked in a real Headlamp.
+- Done: L1 to L5 (`parity`, see `scripts/differential-analysis.mjs`); S6, a Risk column on the Roles and Role Bindings tables; and a first Principals page (F5, `spike`). All three views checked in a real Headlamp.
 - `docs/parity/FEATURES.md` is the matrix; `node scripts/parity-summary.mjs` counts statuses. `docs/parity/WORKLOG.md` is the log. Update both with every change.
 - `.local/headlamp-issue.md` is the upstream issue draft and `.local/screenshots/` has the S6 screenshots (both gitignored). Bracketed items in the draft still need confirming, and its "before writing any code" line is now out of date.
 
 ## Next steps, in order
 
-1. **Port L3 and L4** (principal and resource-access analysis): characterization tests first, then add them to the differential script.
-2. **Port L7** (verb classification) and finish **L15** (role/binding/subject join). L15 is the performance risk: use a large synthetic fixture.
-3. **Data hooks and the principal page** (F5 with S1).
+1. **Decide how noisy ratings should be** and update the issue draft: any `delete` rates a role "Critical (destructive)", and any binding to `system:authenticated` does too. Then post the issue (user's call).
+2. **Principal detail** (F6 with S1 and S2): what a subject may do, and the findings with their resources and verbs.
+3. **Port L7** (verb classification).
+4. **Resource access view** (F7), which gives L4 a UI. Needs the resource-to-grants join.
 
 ## Things to know
 

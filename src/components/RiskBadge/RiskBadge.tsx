@@ -30,12 +30,12 @@ const LEVEL_COLORS: Record<SecurityLevel, ChipProps['color']> = {
 
 export interface RiskBadgeProps {
   risk: Risk;
-  /** The role behind a binding could not be read, so the rating may be too low. */
-  roleMissing?: boolean;
+  /** Why the rating may be too low, when something could not be read. */
+  note?: string;
 }
 
-/** The highest risk level of a role or binding, with its findings in a tooltip. */
-export default function RiskBadge({ risk, roleMissing }: RiskBadgeProps) {
+/** The highest risk level of a role, binding or principal, with its findings in a tooltip. */
+export default function RiskBadge({ risk, note }: RiskBadgeProps) {
   const { t } = useTranslation();
   // Literal t() calls so that string extraction finds them.
   const labels: Record<SecurityLevel, string> = {
@@ -59,10 +59,17 @@ export default function RiskBadge({ risk, roleMissing }: RiskBadgeProps) {
     'wildcard-subject': t('Wildcard Subject'),
     'authenticated-group': t('All Authenticated Users'),
     'unauthenticated-group': t('Unauthenticated Access'),
+    'service-account': t('Service Account'),
+    'public-resource-access': t('Public Resource Access'),
+    'sensitive-resource-exposure': t('Sensitive Resource Exposure'),
+    'unrestricted-delete-access': t('Unrestricted Delete Access'),
+    'wildcard-resource-access': t('Wildcard Verb Access'),
+    'excessive-access': t('Excessive Write Access'),
+    'cluster-wide-resource-access': t('Cluster-Wide Access Dominance'),
   };
-  const unknown = roleMissing && !risk.issues.length;
+  const unknown = !!note && !risk.issues.length;
   const lines = risk.issues.map(issue => titles[issue.details.type]);
-  if (roleMissing) lines.push(t('Role not found or not readable, so only the binding was checked'));
+  if (note) lines.push(note);
 
   const chip = (
     <Chip

@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { listPrincipals, Principal, PrincipalBinding } from './principals';
-import { indexRoles, IndexedRole } from './roleRef';
+import { IndexedRole, indexRoles } from './roleRef';
 
 const role = (namespace: string, name: string, verbs: string[]): IndexedRole => ({
   kind: 'Role',

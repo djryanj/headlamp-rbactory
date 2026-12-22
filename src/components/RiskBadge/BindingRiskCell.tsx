@@ -14,50 +14,39 @@
  * limitations under the License.
  */
 
-import { K8s } from '@kinvolk/headlamp-plugin/lib';
+import { K8s, useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { summarizeBindingRisk } from '../../rbac/analysis/bindingRisk';
 import { indexRoles, resolveRoleRef, RoleIndex } from '../../rbac/graph/roleRef';
-import type { BindingLike, PolicyRule } from '../../rbac/types';
+import { BindingObject, RoleObject, toBinding, toIndexedRole } from '../rbacObjects';
 import RiskBadge from './RiskBadge';
-
-/** The part of a Headlamp RoleBinding or ClusterRoleBinding object the column reads. */
-export interface BindingObject extends BindingLike {
-  cluster?: string;
-  metadata: { name: string; namespace?: string };
-}
-
-interface RoleObject {
-  kind: string;
-  cluster?: string;
-  metadata: { name: string; namespace?: string };
-  rules?: PolicyRule[];
-}
 
 // Table sorting runs outside React, so it reads the roles the cells last loaded.
 let latestIndex: RoleIndex = new Map();
 
-export function bindingRisk(binding: BindingObject, index: RoleIndex = latestIndex) {
-  const { kind, roleRef, subjects, cluster, metadata } = binding;
-  const like = { kind, roleRef, subjects };
-  const role = resolveRoleRef({ ...like, cluster, namespace: metadata.namespace }, index);
-  return { risk: summarizeBindingRisk(like, role), roleMissing: !role };
+export function bindingRisk(object: BindingObject, index: RoleIndex = latestIndex) {
+  const binding = toBinding(object);
+  const role = resolveRoleRef(binding, index);
+  return { risk: summarizeBindingRisk(binding, role), roleMissing: !role };
 }
 
 export default function BindingRiskCell({ binding }: { binding: BindingObject }) {
+  const { t } = useTranslation();
   const roles = K8s.ResourceClasses.Role.useList();
   const clusterRoles = K8s.ResourceClasses.ClusterRole.useList();
   // A forbidden or failed list has errors and no items; that is not "still loading".
   if ([roles, clusterRoles].some(list => !list.items && !list.errors?.length)) return <>…</>;
 
   const all = [...(roles.items ?? []), ...(clusterRoles.items ?? [])] as unknown as RoleObject[];
-  latestIndex = indexRoles(
-    all.map(r => ({
-      kind: r.kind,
-      cluster: r.cluster,
-      namespace: r.metadata.namespace,
-      name: r.metadata.name,
-      rules: r.rules,
-    }))
+  latestIndex = indexRoles(all.map(toIndexedRole));
+  const { risk, roleMissing } = bindingRisk(binding, latestIndex);
+  return (
+    <RiskBadge
+      risk={risk}
+      note={
+        roleMissing
+          ? t('Role not found or not readable, so only the binding was checked')
+          : undefined
+      }
+    />
   );
-  return <RiskBadge {...bindingRisk(binding, latestIndex)} />;
 }

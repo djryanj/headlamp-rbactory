@@ -16,18 +16,13 @@
 
 import { summarizeRoleRisk } from '../../rbac/analysis/roleRisk';
 import { getLevelPriority } from '../../rbac/analysis/severity';
-import type { PolicyRule, SecurityLevel } from '../../rbac/types';
-import BindingRiskCell, { BindingObject, bindingRisk } from './BindingRiskCell';
+import type { SecurityLevel } from '../../rbac/types';
+import type { BindingObject, RoleObject } from '../rbacObjects';
+import BindingRiskCell, { bindingRisk } from './BindingRiskCell';
 import { LEVEL_LABELS } from './levelLabels';
 import RiskBadge from './RiskBadge';
 
 const COLUMN_ID = 'rbactory-risk';
-
-/** The part of a Headlamp Role or ClusterRole object the column reads. */
-interface RoleObject {
-  kind: string;
-  rules?: PolicyRule[];
-}
 
 const riskOf = (role: RoleObject) => summarizeRoleRisk({ kind: role.kind, rules: role.rules });
 
