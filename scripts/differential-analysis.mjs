@@ -17,6 +17,10 @@ registerHooks({
     next(/^\.\.?\/[^.]*$/.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
 const { analyzeBindingSecurity } = await import('../src/rbac/analysis/bindingAnalysis.ts');
+const { analyzePrincipalSecurity } = await import('../src/rbac/analysis/principalAnalysis.ts');
+const { analyzeResourceAccessSecurity } = await import(
+  '../src/rbac/analysis/resourceAccessAnalysis.ts'
+);
 const { analyzeRoleSecurity } = await import('../src/rbac/analysis/roleAnalysis.ts');
 const severity = await import('../src/rbac/analysis/severity.ts');
 
@@ -103,6 +107,33 @@ for (const binding of [...bindings, ...randomBindings]) {
   );
 }
 
+for (let n = 0; n < randomCount; n++) {
+  const principal = pick(SUBJECTS);
+  const boundRoles = Array.from({ length: random(4) }, randomRole);
+  compare(
+    'principal',
+    original.analyzePrincipalSecurity(principal, boundRoles),
+    analyzePrincipalSecurity(principal, boundRoles),
+    { principal, boundRoles }
+  );
+}
+
+const KINDS = ['Pod', 'Secret', 'ConfigMap', 'ServiceAccount', 'PersistentVolume', 'Deployment'];
+for (let n = 0; n < randomCount; n++) {
+  const resource = { kind: pick(KINDS), name: 'x' };
+  const grants = Array.from({ length: random(12) }, () => ({
+    principal: pick(SUBJECTS),
+    scope: pick(['cluster', 'namespace']),
+    verbs: some(VERBS, 3) ?? [],
+  }));
+  compare(
+    'access',
+    original.analyzeResourceAccessSecurity(resource, grants),
+    analyzeResourceAccessSecurity(resource, grants),
+    { resource, grants }
+  );
+}
+
 // Severity helpers, over shuffled lists of every level.
 const LEVELS = ['critical-destructive', 'critical-sensitive', 'high', 'medium', 'low', 'safe'];
 const HELPERS = ['getIssuePriority', 'isCriticalIssue', 'isHighRiskIssue'];
@@ -117,6 +148,7 @@ for (let n = 0; n < 1000; n++) {
 
 console.log(`roles: ${roles.length} real, ${randomCount} random`);
 console.log(`bindings: ${bindings.length} real, ${randomCount} random`);
+console.log(`principals: ${randomCount} random, resource access: ${randomCount} random`);
 console.log(`issue types exercised: ${[...seenTypes].sort().join(', ')}`);
 console.log(`differences: ${differences}`);
 process.exitCode = differences ? 1 : 0;

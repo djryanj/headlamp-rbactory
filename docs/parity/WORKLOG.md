@@ -97,3 +97,11 @@ Tests first (red on missing modules), then the port. The differential script now
 **Verified:** in Headlamp with a ServiceAccount that can list bindings but not roles: affected rows show "Unknown". The first attempt was invalid because the demo's `demo-everyone-is-god` binding gave that account full access. MUI's info colours fail WCAG AA for "Medium" (3.86:1); it is now black on `info.light` (8:1 or better).
 
 **Status changes:** L2 `todo` to `parity`; L15 started (stays `todo`).
+
+## 2026-12-22: L3 and L4
+
+Tests first, then the ports; the differential script covers both with 0 differences, and all 19 issue types of the four analyses are exercised. `analyzePrincipalSecurity` takes an optional role analyser so the principal list can cache results. The only text change is the em dash in the public-access description.
+
+**Original behaviour preserved, may look odd:** the public-access issue repeats a group name once per grant; "Unrestricted Delete Access" is raised for any delete grant, however narrow.
+
+**Status changes:** L3 and L4 `todo` to `parity`.

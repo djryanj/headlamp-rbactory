@@ -44,6 +44,20 @@ export interface BindingLike {
   subjects?: Subject[];
 }
 
+/** The Kubernetes object someone's access is being asked about. */
+export interface ResourceRef {
+  kind: string;
+  name: string;
+  namespace?: string;
+}
+
+/** What one principal may do to a resource. Ported from FE services/api.ts. */
+export interface AccessGrant {
+  principal: Subject;
+  scope: string;
+  verbs: string[];
+}
+
 /** Unified risk level, highest first. Ported from FE types/security.types.ts. */
 export type SecurityLevel =
   | 'critical-destructive' // Immediate, irreversible damage (delete, *, ...)
@@ -73,7 +87,52 @@ export type IssueDetails =
   | { type: 'cluster-binding'; subjectCount: number; subjects: string[]; roleName?: string }
   | { type: 'wildcard-subject'; subjects: string[]; roleName?: string }
   | { type: 'authenticated-group'; groupName: string; subjects: string[]; roleName?: string }
-  | { type: 'unauthenticated-group'; groupName: string; subjects: string[]; roleName?: string };
+  | { type: 'unauthenticated-group'; groupName: string; subjects: string[]; roleName?: string }
+  | { type: 'service-account'; name: string; namespace?: string }
+  | {
+      type: 'public-resource-access';
+      resourceType: string;
+      resourceName: string;
+      groupNames: string[];
+      principals: string[];
+    }
+  | {
+      type: 'sensitive-resource-exposure';
+      resourceType: string;
+      resourceName: string;
+      principalCount: number;
+      hasReadAccess: boolean;
+      hasWriteAccess: boolean;
+      principals: string[];
+    }
+  | {
+      type: 'unrestricted-delete-access';
+      resourceType: string;
+      resourceName: string;
+      principalCount: number;
+      principals: string[];
+    }
+  | {
+      type: 'wildcard-resource-access';
+      principalCount: number;
+      wildcardVerbs: string[];
+      principals: string[];
+    }
+  | {
+      type: 'excessive-access';
+      principalCount: number;
+      resourceType: string;
+      hasWriteAccess: boolean;
+      hasDeleteAccess: boolean;
+      principals: string[];
+    }
+  | {
+      type: 'cluster-wide-resource-access';
+      principalCount: number;
+      resourceType: string;
+      resourceName: string;
+      principals: string[];
+    };
 
 export interface SecurityIssue {
   severity: SecurityLevel;
