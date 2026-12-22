@@ -155,3 +155,11 @@ A new page under Security, at `/rbactory/principals`, built on `listPrincipals`.
 ## 2026-12-22: Rules become the source of truth
 
 Wrote `docs/security-analysis-rules.md` from Kubernetes matching semantics and its RBAC guidance, not from the code. It supersedes parity with the original for the analysis. The implementation is not yet checked or changed against it.
+
+## 2026-12-22: Independent review of the code against the rules
+
+A reviewer with no conversation context checked `src/` against `docs/security-analysis-rules.md`, running the code where it could. **The code does not implement the rules.** Nothing changed yet.
+
+- **Under-reported (shows "No findings" or "Low"):** R02, R05 to R08, R12 to R14, R19 (node proxy, tokens, impersonation, running or entering pods, certificates, PersistentVolumes, webhooks, port-forward); ordinary writes and reads (R18, R21 to R24); combinations C1 to C3; implicit groups for principals (P1); `system:serviceaccounts`, `system:anonymous`, `system:masters` subjects (B01, B03, B04); principals and bindings with missing roles shown as definite (P5, B07).
+- **Over-reported:** any binding to `system:authenticated` is critical, including stock discovery bindings (B02); every delete is critical (R17); ConfigMaps and ServiceAccounts rated like Secrets (R20); API groups ignored (M2); cluster-scoped rules counted through a RoleBinding (S2); a finding from the role name alone.
+- **Errors in the rules themselves, to fix first:** `patch` or `update` on Secrets returns the object, so it discloses; `bind` through a RoleBinding is effective in that namespace (checked in `escalation_check.go`), so S2 is wrong for it; `patch` on pods can change the image; named-object downgrades are wrong for R01, R03 and R12; C1 omits `patch`; constrained impersonation uses `authentication.k8s.io` (checked); `get` alone no longer opens exec from 1.35 (feature gate checked); duplicate ID R07.
