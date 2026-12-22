@@ -18,6 +18,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { analyzeRole } from '../../rbac/analysis/analyze';
 import SecuritySection, { PrincipalFindings } from './SecuritySection';
 
 let clusterRoles: { items: unknown[] | null; errors: unknown[] | null };
@@ -61,7 +62,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const finding = (title: string) => screen.getByRole('listitem', { name: title });
+const finding = (id: string) => screen.getByRole('listitem', { name: new RegExp(`^${id} `) });
+const role = (extra: object) => <SecuritySection resource={{ ...clusterRole, ...extra }} />;
 
 describe('SecuritySection', () => {
   it('renders nothing for other kinds, or before the resource has loaded', () => {
@@ -69,99 +71,118 @@ describe('SecuritySection', () => {
     expect(render(<SecuritySection resource={null} />).container).toBeEmptyDOMElement();
   });
 
-  it('says which resources and verbs caused each finding, most severe first', () => {
+  it('E1 gives each finding its rule ID, title, level and reason, highest first', () => {
     render(<SecuritySection resource={clusterRole} />);
     expect(screen.getAllByRole('listitem').map(i => i.getAttribute('aria-label'))).toEqual([
-      'Destructive Permissions',
-      'Sensitive Resource Access',
-      'Cluster-Wide Scope',
+      'R04 Read Secrets',
+      'R17 Delete objects',
     ]);
-    expect(finding('Destructive Permissions')).toHaveTextContent('deployments delete');
-    expect(finding('Destructive Permissions')).not.toHaveTextContent('secrets');
-    expect(finding('Sensitive Resource Access')).toHaveTextContent('secrets get, list');
-    expect(finding('Sensitive Resource Access')).toHaveTextContent('Critical (sensitive)');
+    expect(finding('R04')).toHaveTextContent('Critical (sensitive)');
+    expect(finding('R04')).toHaveTextContent('list and watch reveal contents');
+    expect(finding('R04')).toHaveTextContent('secrets get, list');
   });
 
-  it('shows the rules behind a finding on request', async () => {
+  it('E2 shows the rules behind a finding on request', async () => {
     render(<SecuritySection resource={clusterRole} />);
-    const destructive = finding('Destructive Permissions');
-    expect(within(destructive).queryByRole('table')).not.toBeInTheDocument();
-
-    const toggle = within(destructive).getByRole('button', { name: 'Show matching rules (1)' });
+    const toggle = within(finding('R17')).getByRole('button', { name: 'Show matching rules (1)' });
     await userEvent.click(toggle);
-
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    const rows = within(destructive).getAllByRole('row');
+    const rows = within(finding('R17')).getAllByRole('row');
     expect(rows).toHaveLength(2);
     expect(rows[1]).toHaveTextContent('apps');
-    expect(rows[1]).toHaveTextContent('deployments');
-    expect(rows[1]).toHaveTextContent('delete');
+  });
+
+  it('E2 shows non-resource URL rules', async () => {
+    render(role({ rules: [{ nonResourceURLs: ['/logs/*'], verbs: ['get'] }] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show matching rules (1)' }));
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('/logs/*');
   });
 
   it('spells out a wildcard', () => {
-    render(
-      <SecuritySection
-        resource={{ ...clusterRole, rules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }] }}
-      />
-    );
-    expect(finding('Cluster Admin Equivalent')).toHaveTextContent(
-      /any resource \(\*\)\s*any verb \(\*\)/
-    );
+    render(role({ rules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }] }));
+    expect(finding('R01')).toHaveTextContent(/any resource \(\*\)\s*any verb \(\*\)/);
   });
 
-  it('says when a lower rating is because the objects are named', () => {
-    const rules = [{ resources: ['configmaps'], resourceNames: ['one'], verbs: ['get'] }];
-    render(<SecuritySection resource={{ ...clusterRole, kind: 'Role', rules }} />);
-    const sensitive = finding('Sensitive Resource Access');
-    expect(sensitive).toHaveTextContent('Medium');
-    expect(sensitive).toHaveTextContent('Limited to named objects');
+  it('says when a lower level is because the objects are named', () => {
+    const named = [
+      { apiGroups: [''], resources: ['pods'], resourceNames: ['a'], verbs: ['patch'] },
+    ];
+    render(role({ kind: 'Role', rules: named }));
+    expect(finding('R06')).toHaveTextContent('Medium');
+    expect(finding('R06')).toHaveTextContent('Limited to named objects');
   });
 
-  it('says so when there are no findings, without claiming the role is safe', () => {
-    render(<SecuritySection resource={{ ...clusterRole, kind: 'Role', rules: [] }} />);
-    expect(screen.getByText(/No findings\. |No findings/)).toBeInTheDocument();
+  it('E5 says what no findings does not mean', () => {
+    render(role({ kind: 'Role', rules: [] }));
+    expect(screen.getByText(/not every risk is checked/)).toBeInTheDocument();
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
 
-  it('separates what comes from a binding from what comes from its role', () => {
+  it('E3 separates binding and role findings, with the scope', () => {
     render(<SecuritySection resource={binding('RoleBinding')} />);
-    const fromBinding = screen.getByRole('list', { name: 'From this binding' });
-    const fromRole = screen.getByRole('list', { name: 'From ClusterRole ops' });
-    expect(within(fromBinding).getByRole('listitem')).toHaveTextContent('system:authenticated');
+    const fromBinding = screen.getByRole('list', {
+      name: 'From this binding, in namespace demo',
+    });
+    const fromRole = screen.getByRole('list', { name: 'From ClusterRole ops, in namespace demo' });
+    expect(within(fromBinding).getByRole('listitem')).toHaveTextContent(
+      'Group:system:authenticated'
+    );
     expect(within(fromRole).getAllByRole('listitem')).toHaveLength(2);
   });
 
-  it('says when the role of a binding cannot be read', () => {
-    render(<SecuritySection resource={binding('RoleBinding', 'gone')} />);
+  it('E4 says when the role of a binding cannot be read', () => {
+    render(<SecuritySection resource={binding('ClusterRoleBinding', 'gone')} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Role not found or not readable');
   });
 });
 
 describe('PrincipalFindings', () => {
-  it('explains each role of a principal separately', () => {
-    const role = (name: string, verbs: string[]) => ({
-      kind: 'ClusterRole',
-      name,
-      rules: [{ resources: ['secrets'], verbs }],
-    });
+  const principal = (grants: object[], extra: object = {}) =>
+    ({
+      kind: 'User',
+      name: 'ann',
+      grants,
+      combinations: [],
+      rating: { complete: true },
+      ...extra,
+    } as any);
+  const grant = (name: string, extra: object = {}) => ({
+    binding: { kind: 'ClusterRoleBinding', name: `${name}-binding` },
+    role: { kind: 'ClusterRole', name },
+    findings: analyzeRole({ kind: 'ClusterRole', rules }),
+    ...extra,
+  });
+
+  it('E3 explains each grant with its binding, group and scope', () => {
     render(
       <PrincipalFindings
-        principal={
-          {
-            kind: 'User',
-            name: 'ann',
-            bindings: [],
-            roles: [role('a', ['get']), role('b', ['list'])],
-            clusterWideRoles: [],
-          } as any
-        }
+        principal={principal([
+          grant('a'),
+          grant('b', { namespace: 'demo', via: 'system:authenticated' }),
+        ])}
       />
     );
-    expect(screen.getByRole('list', { name: 'From ClusterRole a' })).toHaveTextContent(
-      'secrets get'
+    screen.getByRole('list', { name: 'From ClusterRole a, by binding a-binding, cluster-wide' });
+    screen.getByRole('list', {
+      name: 'From ClusterRole b, by binding b-binding, in namespace demo, through group system:authenticated',
+    });
+  });
+
+  it('shows combinations, and says when a role is missing', () => {
+    const combination = {
+      findings: [
+        { id: 'C1', level: 'critical-destructive', namedOnly: false, permissions: {}, rules: [] },
+      ],
+    };
+    render(
+      <PrincipalFindings
+        principal={principal([grant('gone', { role: undefined, findings: [] })], {
+          combinations: [combination],
+          rating: { complete: false },
+        })}
+      />
     );
-    expect(screen.getByRole('list', { name: 'From ClusterRole b' })).toHaveTextContent(
-      'secrets list'
-    );
+    expect(screen.getByRole('list', { name: 'Combined permissions, cluster-wide' })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('may be too low');
   });
 });

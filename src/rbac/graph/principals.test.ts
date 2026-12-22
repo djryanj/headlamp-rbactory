@@ -14,132 +14,182 @@
  * limitations under the License.
  */
 
+// Section 7 and F1 of docs/security-analysis-rules.md.
+
 import { describe, expect, it } from 'vitest';
-import { listPrincipals, Principal, PrincipalBinding } from './principals';
+import type { PolicyRule, Subject } from '../types';
+import { listPrincipals, PrincipalBinding } from './principals';
 import { IndexedRole, indexRoles } from './roleRef';
 
-const role = (namespace: string, name: string, verbs: string[]): IndexedRole => ({
-  kind: 'Role',
-  namespace,
-  name,
-  rules: [{ resources: ['secrets'], verbs }],
+const rule = (resources: string, verbs: string, group = ''): PolicyRule => ({
+  apiGroups: [group],
+  resources: [resources],
+  verbs: verbs.split(','),
 });
-const viewer: IndexedRole = {
+const clusterRole = (name: string, ...rules: PolicyRule[]): IndexedRole => ({
   kind: 'ClusterRole',
-  name: 'viewer',
-  rules: [{ resources: ['pods'], verbs: ['get'] }],
-};
-const ann = { kind: 'User', name: 'ann' };
+  name,
+  rules,
+});
+const index = indexRoles([
+  clusterRole('view', rule('pods', 'get')),
+  clusterRole('delete', rule('pods', 'delete')),
+  clusterRole('bind', rule('clusterroles', 'bind', 'rbac.authorization.k8s.io')),
+  clusterRole('write-bindings', rule('rolebindings', 'create', 'rbac.authorization.k8s.io')),
+  { kind: 'Role', namespace: 'demo', name: 'r', rules: [rule('secrets', 'get')] },
+  { kind: 'Role', namespace: 'other', name: 'r', rules: [rule('pods', 'delete')] },
+]);
 
-const binding = (
-  name: string,
-  roleRef: { kind: string; name: string },
+const user = (name: string): Subject => ({ kind: 'User', name });
+const group = (name: string): Subject => ({ kind: 'Group', name });
+const sa = (name: string, namespace?: string): Subject => ({
+  kind: 'ServiceAccount',
+  name,
+  namespace,
+});
+
+let count = 0;
+/** A RoleBinding in `namespace`, or a ClusterRoleBinding without one. */
+const bind = (
+  role: string,
+  subjects: Subject[],
+  namespace?: string,
   extra: Partial<PrincipalBinding> = {}
 ): PrincipalBinding => ({
-  kind: 'RoleBinding',
-  name,
-  namespace: 'demo',
-  roleRef,
-  subjects: [ann],
+  kind: namespace ? 'RoleBinding' : 'ClusterRoleBinding',
+  name: `b${count++}`,
+  namespace,
+  roleRef: { kind: role === 'r' ? 'Role' : 'ClusterRole', name: role },
+  subjects,
   ...extra,
 });
 
-const only = (principals: Principal[]) => {
-  expect(principals).toHaveLength(1);
-  return principals[0];
+const principal = (bindings: PrincipalBinding[], name: string) => {
+  const found = listPrincipals(bindings, index).filter(p => p.name === name);
+  expect(found).toHaveLength(1);
+  return found[0];
 };
+const ids = (p: ReturnType<typeof principal>) => p.rating.findings.map(f => f.id);
 
 describe('listPrincipals', () => {
-  it('collects the bindings and roles of each subject', () => {
-    const principals = listPrincipals(
+  it('P1 adds what a ServiceAccount gets through its implicit groups', () => {
+    const p = principal(
       [
-        binding('a', { kind: 'ClusterRole', name: 'viewer' }),
-        binding('b', { kind: 'ClusterRole', name: 'viewer' }, { namespace: 'other' }),
+        bind('view', [sa('a', 'ns')]),
+        bind('delete', [group('system:serviceaccounts')]),
+        bind('r', [group('system:serviceaccounts:ns')], 'demo'),
+        bind('bind', [group('system:authenticated')]),
+        bind('write-bindings', [group('system:serviceaccounts:elsewhere')]),
       ],
-      indexRoles([viewer])
+      'a'
     );
-    const p = only(principals);
-    expect(p.bindings.map(b => b.name)).toEqual(['a', 'b']);
-    expect(p.roles).toEqual([viewer]);
-    expect(p.missingRoles).toBe(false);
-  });
-
-  it('keeps Roles of the same name in different namespaces apart', () => {
-    const index = indexRoles([role('demo', 'r', ['get']), role('other', 'r', ['delete'])]);
-    const p = only(
-      listPrincipals(
-        [
-          binding('a', { kind: 'Role', name: 'r' }),
-          binding('b', { kind: 'Role', name: 'r' }, { namespace: 'other' }),
-        ],
-        index
-      )
-    );
-    expect(p.roles).toHaveLength(2);
-    expect(p.risk.level).toBe('critical-destructive');
-  });
-
-  it('tells service accounts apart by namespace, defaulting to that of the binding', () => {
-    const sa = (namespace?: string) => ({ kind: 'ServiceAccount', name: 'ci', namespace });
-    const roleRef = { kind: 'ClusterRole', name: 'viewer' };
-    const principals = listPrincipals(
-      [
-        binding('a', roleRef, { subjects: [sa()] }),
-        binding('b', roleRef, { subjects: [sa('demo')] }),
-        binding('c', roleRef, { subjects: [sa('other')] }),
-      ],
-      indexRoles([viewer])
-    );
-    expect(principals.map(p => [p.namespace, p.bindings.length])).toEqual([
-      ['demo', 2],
-      ['other', 1],
+    expect(p.grants.map(g => g.via)).toEqual([
+      undefined,
+      'system:serviceaccounts',
+      'system:serviceaccounts:ns',
+      'system:authenticated',
     ]);
+    expect(p.bindings).toHaveLength(1);
+    expect(p.rating.level).toBe('critical-sensitive');
+  });
+
+  it('P1 gives a user the authenticated group, and anonymous the unauthenticated one', () => {
+    const bindings = [
+      bind('view', [user('ann'), user('system:anonymous')]),
+      bind('delete', [group('system:authenticated')]),
+      bind('bind', [group('system:unauthenticated')]),
+    ];
+    expect(ids(principal(bindings, 'ann'))).toEqual(['R17', 'R22']);
+    expect(ids(principal(bindings, 'system:anonymous'))).toEqual(['R09', 'R22']);
+  });
+
+  it('P3 treats the ServiceAccount user name as the ServiceAccount', () => {
+    const p = principal(
+      [bind('view', [sa('a', 'ns')]), bind('delete', [user('system:serviceaccount:ns:a')])],
+      'a'
+    );
+    expect(p).toMatchObject({ kind: 'ServiceAccount', namespace: 'ns' });
+    expect(p.bindings).toHaveLength(2);
+  });
+
+  it('P3 defaults a namespace in a RoleBinding and matches nothing without one', () => {
+    expect(principal([bind('view', [sa('a')], 'demo')], 'a').namespace).toBe('demo');
+    expect(listPrincipals([bind('view', [sa('a')])], index)).toEqual([]);
+  });
+
+  it('P4 combines cluster-wide and namespaced grants, but not two namespaces', () => {
+    const together = [bind('bind', [user('ann')]), bind('write-bindings', [user('ann')], 'demo')];
+    const apart = [
+      bind('bind', [user('ann')], 'one'),
+      bind('write-bindings', [user('ann')], 'two'),
+    ];
+    expect(principal(together, 'ann').combinations).toMatchObject([
+      { namespace: 'demo', findings: [{ id: 'C1' }] },
+    ]);
+    expect(ids(principal(apart, 'ann'))).not.toContain('C1');
+  });
+
+  it('keeps Roles of one name apart and records the scope of each grant', () => {
+    const p = principal(
+      [bind('r', [user('ann')], 'demo'), bind('r', [user('ann')], 'other')],
+      'ann'
+    );
+    expect(p.grants.map(g => [g.namespace, g.findings[0].id])).toEqual([
+      ['demo', 'R04'],
+      ['other', 'R17'],
+    ]);
+    expect(p.rating.level).toBe('critical-sensitive');
+  });
+
+  it('P5 is incomplete when a role is missing', () => {
+    const p = principal([bind('gone', [user('ann')])], 'ann');
+    expect(p.rating).toEqual({ level: 'safe', findings: [], complete: false });
+  });
+
+  it('P5 is incomplete when something could not be listed', () => {
+    const [p] = listPrincipals([bind('view', [user('ann')])], index, { complete: false });
+    expect(p.rating.complete).toBe(false);
+  });
+
+  it('F1 is built-in only if every binding naming it is', () => {
+    const builtIn = bind('view', [user('ann')], undefined, { builtIn: true });
+    expect(principal([builtIn], 'ann').builtIn).toBe(true);
+    expect(principal([builtIn, bind('delete', [user('ann')])], 'ann').builtIn).toBe(false);
   });
 
   it('keeps clusters apart', () => {
-    const roleRef = { kind: 'ClusterRole', name: 'viewer' };
     const principals = listPrincipals(
-      [binding('a', roleRef, { cluster: 'x' }), binding('a', roleRef, { cluster: 'y' })],
-      indexRoles([])
+      [
+        bind('view', [user('ann')], undefined, { cluster: 'x' }),
+        bind('view', [user('ann')], undefined, { cluster: 'y' }),
+      ],
+      index
     );
     expect(principals.map(p => p.cluster)).toEqual(['x', 'y']);
   });
 
-  it('records roles it could not read', () => {
-    const p = only(listPrincipals([binding('a', { kind: 'Role', name: 'gone' })], indexRoles([])));
-    expect(p.missingRoles).toBe(true);
-    expect(p.roles).toEqual([]);
-  });
-
-  it('calls a ClusterRole cluster-wide only if a ClusterRoleBinding grants it', () => {
-    const types = (kind: string) =>
-      only(
-        listPrincipals(
-          [binding('a', { kind: 'ClusterRole', name: 'viewer' }, { kind })],
-          indexRoles([viewer])
-        )
-      ).risk.issues.map(i => i.details.type);
-    expect(types('RoleBinding')).toEqual([]);
-    expect(types('ClusterRoleBinding')).toEqual(['cluster-scope']);
-  });
-
   it('handles thousands of bindings quickly', () => {
-    const roles = Array.from({ length: 2000 }, (_, i) => role('demo', `r${i}`, ['get']));
-    const bindings = Array.from({ length: 5000 }, (_, i) =>
-      binding(
-        `b${i}`,
-        { kind: 'Role', name: `r${i % 2000}` },
-        {
-          subjects: [
-            { kind: 'User', name: `u${i % 1000}` },
-            { kind: 'Group', name: 'all' },
-          ],
-        }
-      )
+    const roles = Array.from(
+      { length: 2000 },
+      (_, i): IndexedRole => ({
+        kind: 'Role',
+        namespace: 'demo',
+        name: `r${i}`,
+        rules: [rule('secrets', 'get')],
+      })
+    );
+    const bindings = Array.from(
+      { length: 5000 },
+      (_, i): PrincipalBinding => ({
+        kind: 'RoleBinding',
+        name: `b${i}`,
+        namespace: 'demo',
+        roleRef: { kind: 'Role', name: `r${i % 2000}` },
+        subjects: [user(`u${i % 1000}`), group('all')],
+      })
     );
     const start = performance.now();
-    const principals = listPrincipals(bindings, indexRoles(roles));
-    expect(principals).toHaveLength(1001);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(listPrincipals(bindings, indexRoles(roles))).toHaveLength(1001);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });

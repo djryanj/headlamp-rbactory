@@ -57,7 +57,7 @@ Run tsc, lint, format check and tests before every commit. All must pass.
 3. **Refactor** with tests green. The original is often repetitive; simplify, but the tests must keep the original's observable behaviour unless a deviation is recorded in `WORKLOG.md`.
 4. Commit test and implementation together, with the parity rows updated.
 
-Where the original has no tests (for example `securityAnalysis.ts`), write characterization tests that pin what the original does, and note any behaviour that looks like a bug rather than silently fixing it.
+Where the original has no tests, write characterization tests that pin what the original does, and note any behaviour that looks like a bug rather than silently fixing it. This does not apply to the security analysis, which follows its own rules (below).
 
 Structure:
 - Pure logic lives under `src/rbac/` with **no React and no Headlamp imports**, so it is trivially testable. Test files sit beside the code as `*.test.ts`.
@@ -81,11 +81,11 @@ These follow the Headlamp contributing guide and plugin docs. If something here 
 
 ## Security analysis: the rules are the source of truth
 
-`docs/security-analysis-rules.md` specifies every finding and level. For anything it covers it wins over the original tool's behaviour.
+`docs/security-analysis-rules.md` specifies every finding and level. For anything it covers it wins over the original tool's behaviour, which is broken: it does not follow how Kubernetes RBAC works.
 
 - Change the rules first, then the tests, then the code. Name the rule ID in the test and the commit.
 - Write rules from Kubernetes behaviour and documentation, with a source, not from what the code does.
-- Open judgement calls are listed in its section 10; they are the user's to decide.
+- Judgement calls are recorded in its section 11; they are the user's to decide.
 
 ## Original behaviour to preserve (reminders)
 

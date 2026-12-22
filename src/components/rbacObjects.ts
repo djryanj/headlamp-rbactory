@@ -22,10 +22,14 @@ import type { BindingLike, PolicyRule } from '../rbac/types';
 interface ObjectBase {
   kind: string;
   cluster?: string;
-  metadata: { name: string; namespace?: string };
+  metadata: { name: string; namespace?: string; labels?: Record<string, string> };
 }
 export type RoleObject = ObjectBase & { rules?: PolicyRule[] };
 export type BindingObject = ObjectBase & BindingLike & { kind: string };
+
+/** F1: the label the API server puts on the roles and bindings it creates. */
+export const isBuiltIn = (metadata: ObjectBase['metadata']) =>
+  metadata.labels?.['kubernetes.io/bootstrapping'] === 'rbac-defaults';
 
 export const toIndexedRole = (role: RoleObject): IndexedRole => ({
   kind: role.kind,
@@ -42,4 +46,5 @@ export const toBinding = ({ kind, cluster, metadata, roleRef, subjects }: Bindin
   name: metadata.name,
   roleRef,
   subjects,
+  builtIn: isBuiltIn(metadata),
 });

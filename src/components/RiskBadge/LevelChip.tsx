@@ -25,30 +25,34 @@ const LEVEL_COLORS: Record<SecurityLevel, ChipProps['color']> = {
   high: 'warning',
   medium: 'info',
   low: 'default',
-  safe: 'success',
+  safe: 'default',
 };
 
 export interface LevelChipProps extends Omit<ChipProps, 'color' | 'label'> {
   level: SecurityLevel;
-  /** Show that the level could not be determined. */
-  unknown?: boolean;
+  /** Something could not be read, so the level may be too low (B07, P5). */
+  incomplete?: boolean;
 }
 
 /** A severity level. Passes other props on, so that a Tooltip can wrap it. */
 const LevelChip = React.forwardRef<HTMLDivElement, LevelChipProps>(function LevelChip(
-  { level, unknown, ...props },
+  { level, incomplete, ...props },
   ref
 ) {
-  const { levels, unknownLabel } = useRiskText();
+  const { levels, unknownLabel, atLeast } = useRiskText();
+  // Without any finding there is no level to show.
+  const unknown = incomplete && level === 'safe';
   return (
     <Chip
       {...props}
       ref={ref}
       size="small"
-      color={unknown ? 'default' : LEVEL_COLORS[level]}
+      color={LEVEL_COLORS[level]}
+      // E5: "No findings" is neutral, and looks different from Low.
+      variant={level === 'safe' ? 'outlined' : 'filled'}
       // MUI's own text colour on the info fill is below WCAG AA.
       sx={level === 'medium' ? { bgcolor: 'info.light', color: 'common.black' } : undefined}
-      label={unknown ? unknownLabel : levels[level]}
+      label={unknown ? unknownLabel : incomplete ? atLeast(level) : levels[level]}
     />
   );
 });

@@ -14,26 +14,30 @@
  * limitations under the License.
  */
 
+import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { Tooltip } from '@mui/material';
-import type { Risk } from '../../rbac/types';
+import type { Rating } from '../../rbac/types';
 import LevelChip from './LevelChip';
 import { useRiskText } from './useRiskText';
 
 export interface RiskBadgeProps {
-  risk: Risk;
-  /** Why the rating may be too low, when something could not be read. */
+  rating: Rating;
+  /** What could not be read, when the rating is incomplete. */
   note?: string;
 }
 
-/** The highest risk level of a role, binding or principal, with its findings in a tooltip. */
-export default function RiskBadge({ risk, note }: RiskBadgeProps) {
-  const { titles } = useRiskText();
-  const unknown = !!note && !risk.issues.length;
-  const lines = risk.issues.map(issue => titles[issue.details.type]);
-  if (note) lines.push(note);
+/** The rating of a role, binding or principal, with its findings in a tooltip. */
+export default function RiskBadge({ rating, note }: RiskBadgeProps) {
+  const { t } = useTranslation();
+  const { rules } = useRiskText();
+  const { level, findings, complete } = rating;
+  const lines = findings.map(f => `${f.id} ${rules[f.id][0]}`);
+  if (!complete) {
+    lines.push(note ?? t('Not everything could be read, so this rating may be too low'));
+  }
 
   const chip = (
-    <LevelChip level={risk.level} unknown={unknown} tabIndex={lines.length ? 0 : undefined} />
+    <LevelChip level={level} incomplete={!complete} tabIndex={lines.length ? 0 : undefined} />
   );
   if (!lines.length) return chip;
 

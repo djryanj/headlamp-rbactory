@@ -15,7 +15,7 @@
  */
 
 import type { Meta, StoryFn } from '@storybook/react';
-import { summarizeRoleRisk } from '../../rbac/analysis/roleRisk';
+import { rateRole } from '../../rbac/analysis/analyze';
 import type { PolicyRule } from '../../rbac/types';
 import RiskBadge from './RiskBadge';
 
@@ -25,19 +25,20 @@ export default {
 } as Meta<typeof RiskBadge>;
 
 const story = (rules: PolicyRule[]) => {
-  const Story: StoryFn = () => (
-    <RiskBadge risk={summarizeRoleRisk({ kind: 'ClusterRole', rules })} />
-  );
+  const Story: StoryFn = () => <RiskBadge rating={rateRole({ kind: 'ClusterRole', rules })} />;
   return Story;
 };
+const core = (resource: string, ...verbs: string[]) => ({
+  apiGroups: [''],
+  resources: [resource],
+  verbs,
+});
 
-export const ClusterAdmin = story([{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }]);
-export const SecretReader = story([{ apiGroups: [''], resources: ['secrets'], verbs: ['get'] }]);
-export const WildcardVerbs = story([
-  { apiGroups: ['apps'], resources: ['deployments'], verbs: ['*'] },
-]);
-export const ClusterWideReader = story([{ apiGroups: [''], resources: ['pods'], verbs: ['get'] }]);
+export const FullControl = story([{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }]);
+export const SecretReader = story([core('secrets', 'get')]);
+export const WildcardVerbs = story([core('pods', '*')]);
+export const Reader = story([core('pods', 'get')]);
 export const NoFindings = story([]);
-export const RoleMissing: StoryFn = () => (
-  <RiskBadge risk={{ level: 'safe', issues: [] }} note="The role could not be read" />
+export const Unknown: StoryFn = () => (
+  <RiskBadge rating={{ level: 'safe', findings: [], complete: false }} />
 );

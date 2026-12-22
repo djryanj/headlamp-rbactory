@@ -18,13 +18,16 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addRiskColumn } from './riskColumn';
+import { addRiskColumns } from './riskColumn';
 
 // What the mocked role lists return; null items mean still loading unless there are errors.
 let clusterRoles: { items: unknown[] | null; errors: unknown[] | null };
 
 vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, string>) =>
+      key.replace(/{{(\w+)}}/g, (_, name) => values?.[name] ?? ''),
+  }),
   K8s: {
     ResourceClasses: {
       Role: { useList: () => ({ items: [], errors: null }) },
@@ -33,82 +36,84 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   },
 }));
 
+const everything = [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }];
+const admin = { kind: 'ClusterRole', metadata: { name: 'god' }, rules: everything };
+const reader = {
+  kind: 'Role',
+  metadata: { name: 'r', labels: { 'kubernetes.io/bootstrapping': 'rbac-defaults' } },
+  rules: [{ apiGroups: [''], resources: ['pods'], verbs: ['get'] }],
+};
+
 beforeEach(() => {
-  clusterRoles = {
-    items: [{ kind: 'ClusterRole', cluster: 'c', metadata: { name: 'god' }, rules: admin.rules }],
-    errors: null,
-  };
+  clusterRoles = { items: [{ ...admin, cluster: 'c' }], errors: null };
 });
 afterEach(cleanup);
 
-const admin = {
-  kind: 'ClusterRole',
-  rules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }],
-};
-const reader = { kind: 'Role', rules: [{ apiGroups: [''], resources: ['pods'], verbs: ['get'] }] };
+const columnsOf = (id: string) =>
+  addRiskColumns({ id, columns: ['name', 'age'] as any[] }) as any[];
+const risk = (id: string) => columnsOf(id)[1];
+const origin = (id: string) => columnsOf(id)[2];
 
-function riskColumn() {
-  const columns = addRiskColumn({ id: 'headlamp-roles', columns: ['type', 'namespace', 'age'] });
-  return columns[2] as any;
-}
-
-describe('addRiskColumn', () => {
+describe('addRiskColumns', () => {
   it('leaves other tables alone', () => {
     const columns = ['name', 'age'];
-    expect(addRiskColumn({ id: 'headlamp-pods', columns })).toBe(columns);
+    expect(addRiskColumns({ id: 'headlamp-pods', columns })).toBe(columns);
   });
 
-  it('adds one Risk column before age on the roles table, even when run twice', () => {
-    const once = addRiskColumn({ id: 'headlamp-roles', columns: ['type', 'age'] });
-    const twice = addRiskColumn({ id: 'headlamp-roles', columns: once });
-    expect(twice.map((c: any) => c.label ?? c)).toEqual(['type', 'Risk', 'age']);
+  it('adds Risk and Origin before age, even when run twice', () => {
+    const once = columnsOf('headlamp-roles');
+    const twice = addRiskColumns({ id: 'headlamp-roles', columns: once }) as any[];
+    expect(twice.map(c => c.label ?? c)).toEqual(['name', 'Risk', 'Origin', 'age']);
   });
 
-  it('appends the column when there is no age column', () => {
-    const columns = addRiskColumn({ id: 'headlamp-roles', columns: ['type'] });
-    expect((columns[1] as any).label).toBe('Risk');
+  it('F3 lets built-in roles and bindings be filtered', () => {
+    for (const id of ['headlamp-roles', 'headlamp-rolebindings']) {
+      expect(origin(id).getValue(reader)).toBe('Built-in');
+      expect(origin(id).getValue(admin)).toBe('Custom');
+      expect(origin(id).filterVariant).toBe('multi-select');
+    }
   });
 
-  it('gives a filterable value and sorts by severity, not alphabetically', () => {
-    const column = riskColumn();
+  it('gives a role a value and sorts by level', () => {
+    const column = risk('headlamp-roles');
     expect(column.getValue(admin)).toBe('Critical (destructive)');
-    expect(column.getValue(reader)).toBe('No findings');
+    expect(column.getValue(reader)).toBe('Low');
     expect(column.sort(admin, reader)).toBeGreaterThan(0);
   });
 
-  it('renders a focusable badge that lists the findings', async () => {
-    render(riskColumn().render(admin));
+  it('renders a focusable badge listing the rule IDs', async () => {
+    render(risk('headlamp-roles').render(admin));
     await userEvent.tab();
     expect(screen.getByText('Critical (destructive)').closest('[tabindex="0"]')).toHaveFocus();
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Cluster Admin Equivalent');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('R01 Full control');
   });
 });
 
-const bindingTo = (name: string) => ({
+const bindingTo = (name: string, group = 'system:authenticated') => ({
   kind: 'RoleBinding',
   cluster: 'c',
   metadata: { name: 'b', namespace: 'demo' },
   roleRef: { kind: 'ClusterRole', name },
-  subjects: [{ kind: 'User', name: 'ann' }],
+  subjects: [{ kind: 'Group', name: group }],
 });
 
-function bindingColumn() {
-  const columns = addRiskColumn({ id: 'headlamp-rolebindings', columns: ['name', 'age'] });
-  return columns[1] as any;
-}
-
-describe('addRiskColumn on the role bindings table', () => {
-  it('rates a binding by the role it refers to, and sorts with it', () => {
-    const column = bindingColumn();
+describe('addRiskColumns on the role bindings table', () => {
+  it('rates a binding with its role, and sorts with it', () => {
+    const column = risk('headlamp-rolebindings');
     render(column.render(bindingTo('god')));
     expect(screen.getByText('Critical (destructive)')).toBeInTheDocument();
-    expect(column.sort(bindingTo('god'), bindingTo('missing'))).toBeGreaterThan(0);
+    expect(column.sort(bindingTo('god'), bindingTo('gone'))).toBeGreaterThan(0);
     expect(column.disableFiltering).toBe(true);
   });
 
-  it('says the risk is unknown when the role cannot be read', async () => {
+  it('B07 says "at least" when the role cannot be read but the subjects are a finding', () => {
     clusterRoles = { items: null, errors: [new Error('forbidden')] };
-    render(bindingColumn().render(bindingTo('god')));
+    render(risk('headlamp-rolebindings').render(bindingTo('god')));
+    expect(screen.getByText('At least Low')).toBeInTheDocument();
+  });
+
+  it('B07 says unknown when there is nothing else to report', async () => {
+    render(risk('headlamp-rolebindings').render(bindingTo('gone', 'ops')));
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     await userEvent.tab();
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Role not found or not readable');
@@ -116,7 +121,7 @@ describe('addRiskColumn on the role bindings table', () => {
 
   it('shows no level while the roles are loading', () => {
     clusterRoles = { items: null, errors: null };
-    render(bindingColumn().render(bindingTo('god')));
+    render(risk('headlamp-rolebindings').render(bindingTo('god')));
     expect(screen.getByText('…')).toBeInTheDocument();
   });
 });

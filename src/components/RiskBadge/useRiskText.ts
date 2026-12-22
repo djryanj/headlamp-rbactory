@@ -15,10 +15,10 @@
  */
 
 import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
-import type { IssueDetails, SecurityLevel } from '../../rbac/types';
+import type { RuleId, SecurityLevel } from '../../rbac/types';
 import { LEVEL_LABELS } from './levelLabels';
 
-/** Translated names of levels and findings. Literal t() calls so that extraction finds them. */
+/** Translated names and reasons. Literal t() calls so that extraction finds them. */
 export function useRiskText() {
   const { t } = useTranslation();
   const levels: Record<SecurityLevel, string> = {
@@ -29,26 +29,92 @@ export function useRiskText() {
     low: t('Low') || LEVEL_LABELS.low,
     safe: t('No findings') || LEVEL_LABELS.safe,
   };
-  const titles: Record<IssueDetails['type'], string> = {
-    'wildcard-all': t('Cluster Admin Equivalent'),
-    'wildcard-verbs': t('Wildcard Verbs'),
-    'wildcard-resources': t('Wildcard Resources'),
-    'sensitive-resources': t('Sensitive Resource Access'),
-    'destructive-verbs': t('Destructive Permissions'),
-    'rbac-modification': t('Privilege Escalation Risk'),
-    'cluster-scope': t('Cluster-Wide Scope'),
-    'cluster-admin-binding': t('Cluster Admin Binding'),
-    'cluster-binding': t('Cluster-Wide Binding'),
-    'wildcard-subject': t('Wildcard Subject'),
-    'authenticated-group': t('All Authenticated Users'),
-    'unauthenticated-group': t('Unauthenticated Access'),
-    'service-account': t('Service Account'),
-    'public-resource-access': t('Public Resource Access'),
-    'sensitive-resource-exposure': t('Sensitive Resource Exposure'),
-    'unrestricted-delete-access': t('Unrestricted Delete Access'),
-    'wildcard-resource-access': t('Wildcard Verb Access'),
-    'excessive-access': t('Excessive Write Access'),
-    'cluster-wide-resource-access': t('Cluster-Wide Access Dominance'),
+  // The rules of docs/security-analysis-rules.md. Keys cannot contain ':' or '.'.
+  const rules: Record<RuleId, [title: string, reason: string]> = {
+    R01: [t('Full control'), t('Every permission there is, including ones added later')],
+    R02: [
+      t('Kubelet API access'),
+      t('Allows running commands in every pod on a node, bypassing audit and admission control'),
+    ],
+    R03: [
+      t('Impersonate users or groups'),
+      t('The holder can act as anyone, including a superuser'),
+    ],
+    R04: [
+      t('Read Secrets'),
+      t('get, list and watch reveal contents, and update and patch return the whole Secret'),
+    ],
+    R05: [t('Issue ServiceAccount tokens'), t('Gives a credential for an existing ServiceAccount')],
+    R06: [
+      t('Run workloads'),
+      t('A pod can mount Secrets of its namespace and run as any of its ServiceAccounts'),
+    ],
+    R07: [t('Enter running pods'), t('Commands run with the identity and data of the pod')],
+    R08: [t('Impersonate other identities'), t('The holder gains the rights of that identity')],
+    R09: [t('Bind roles'), t('Bypasses the check that stops granting rights you do not have')],
+    R10: [t('Escalate roles'), t('Bypasses the check that stops adding rights you do not have')],
+    R11: [t('Change RBAC'), t('The holder can hand their own rights to others')],
+    R12: [t('Approve certificate requests'), t('One half of issuing client certificates')],
+    R13: [t('Create PersistentVolumes'), t('A hostPath volume reaches the filesystem of a node')],
+    R14: [
+      t('Control admission'),
+      t('Can weaken security controls, or read and change objects as they are admitted'),
+    ],
+    R15: [t('Wildcard grant'), t('Also grants whatever is added later')],
+    R16: [t('Irreversible deletion'), t('Takes data or dependent objects with it')],
+    R17: [t('Delete objects'), t('Removes objects, which can be recreated from their manifests')],
+    R18: [
+      t('Change Namespaces'),
+      t('Namespace labels drive Pod Security admission and network policy'),
+    ],
+    R19: [
+      t('Reach workloads over the network'),
+      t('Reaches ports that network policy may otherwise protect'),
+    ],
+    R20: [t('Read ConfigMaps'), t('Configuration sometimes holds credentials by mistake')],
+    R21: [t('Change objects'), t('Changes the state of the cluster')],
+    R22: [t('Read'), t('Reads data that is not secret')],
+    R23: [t('Reviews that store nothing'), t('Asks a question and changes nothing')],
+    R24: [t('Non-resource URLs'), t('Reaches API server paths that are not Kubernetes objects')],
+    R25: [t('Sign certificate requests'), t('The other half of issuing client certificates')],
+    R26: [
+      t('Constrained impersonation'),
+      t('The holder can act as another identity, within the limits set'),
+    ],
+    C1: [t('Grant any role to anyone'), t('Can bind the cluster-admin role in this scope')],
+    C2: [
+      t('Write any permission into a role'),
+      t('Can change a role that is already bound, with no limit'),
+    ],
+    C3: [t('Mint client certificates'), t('Can issue a certificate for almost any user or group')],
+    B01: [
+      t('Anyone, without signing in'),
+      t('Anyone who can reach the API server gets these permissions'),
+    ],
+    B02: [
+      t('Every signed-in user'),
+      t('Everyone who can sign in to the cluster gets these permissions'),
+    ],
+    B03: [
+      t('Many ServiceAccounts'),
+      t('Every ServiceAccount of the cluster or of a namespace gets these permissions'),
+    ],
+    B04: [
+      t('Superuser group'),
+      t('Members bypass RBAC entirely, everywhere, whatever this binding says'),
+    ],
+    B06: [
+      t('Literal * in a subject name'),
+      t('Probably a mistake, because names are compared literally and * is not a wildcard'),
+    ],
   };
-  return { levels, titles, unknownLabel: t('Unknown') };
+  const scope = (namespace: string | undefined) =>
+    namespace ? t('in namespace {{namespace}}', { namespace }) : t('cluster-wide');
+  return {
+    levels,
+    rules,
+    scope,
+    unknownLabel: t('Unknown'),
+    atLeast: (level: SecurityLevel) => t('At least {{level}}', { level: levels[level] }),
+  };
 }

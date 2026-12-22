@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { SecurityIssue, SecurityLevel } from '../types';
+import type { SecurityLevel } from '../types';
 
 const PRIORITY: Record<SecurityLevel, number> = {
   'critical-destructive': 6,
@@ -28,23 +28,4 @@ const PRIORITY: Record<SecurityLevel, number> = {
 /** Numeric priority for sorting; higher is more severe. */
 export function getLevelPriority(level: SecurityLevel): number {
   return PRIORITY[level] ?? 0;
-}
-
-/** As getLevelPriority, for an issue. */
-export function getIssuePriority(issue: Pick<SecurityIssue, 'severity'>): number {
-  return getLevelPriority(issue.severity);
-}
-
-export function isCriticalIssue(issue: Pick<SecurityIssue, 'severity'>): boolean {
-  return issue.severity === 'critical-destructive' || issue.severity === 'critical-sensitive';
-}
-
-/** High risk or above. */
-export function isHighRiskIssue(issue: Pick<SecurityIssue, 'severity'>): boolean {
-  return isCriticalIssue(issue) || issue.severity === 'high';
-}
-
-/** Highest severity first. Returns a new array; equal severities keep their order. */
-export function sortIssuesBySeverity(issues: readonly SecurityIssue[]): SecurityIssue[] {
-  return [...issues].sort((a, b) => getIssuePriority(b) - getIssuePriority(a));
 }

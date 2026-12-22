@@ -15,7 +15,7 @@
  */
 
 import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
-import { summarizeBindingRisk } from '../../rbac/analysis/bindingRisk';
+import { assessBinding } from '../../rbac/analysis/analyze';
 import { resolveRoleRef, RoleIndex } from '../../rbac/graph/roleRef';
 import { BindingObject, toBinding } from '../rbacObjects';
 import { useRoleIndex } from '../useRoleIndex';
@@ -24,10 +24,9 @@ import RiskBadge from './RiskBadge';
 // Table sorting runs outside React, so it reads the roles the cells last loaded.
 let latestIndex: RoleIndex = new Map();
 
-export function bindingRisk(object: BindingObject, index: RoleIndex = latestIndex) {
+export function bindingRating(object: BindingObject, index: RoleIndex = latestIndex) {
   const binding = toBinding(object);
-  const role = resolveRoleRef(binding, index);
-  return { risk: summarizeBindingRisk(binding, role), roleMissing: !role };
+  return assessBinding(binding, resolveRoleRef(binding, index)).rating;
 }
 
 export default function BindingRiskCell({ binding }: { binding: BindingObject }) {
@@ -35,15 +34,10 @@ export default function BindingRiskCell({ binding }: { binding: BindingObject })
   const index = useRoleIndex();
   if (!index) return <>…</>;
   latestIndex = index;
-  const { risk, roleMissing } = bindingRisk(binding, latestIndex);
   return (
     <RiskBadge
-      risk={risk}
-      note={
-        roleMissing
-          ? t('Role not found or not readable, so only the binding was checked')
-          : undefined
-      }
+      rating={bindingRating(binding, index)}
+      note={t('Role not found or not readable, so only the binding was checked')}
     />
   );
 }

@@ -42,18 +42,19 @@ Then open http://localhost:4466/c/kind-rbactory/roles.
 
 ## State of the work
 
-Branch `spike/headlamp-port`. Commits so far: scaffold + docs, role analysis port (L1, L5), a worklog fix, and the devcontainer with this handoff. `git log --oneline` shows them.
+Branch `spike/headlamp-port`; `git log --oneline` shows the history.
 
-- Done: L1 to L5 (`parity`, see `scripts/differential-analysis.mjs`); S6, a Risk column on the Roles and Role Bindings tables; and a first Principals page (F5, `spike`). All three views checked in a real Headlamp.
+- The security analysis follows `docs/security-analysis-rules.md`, not the original tool, which is broken. Rule data is in `src/rbac/analysis/catalogue.ts`, evaluation in `analyze.ts`, principals in `src/rbac/graph/principals.ts`.
+- Views: Risk and Origin columns on the Roles and Role Bindings tables, a "Security findings" details section, and a Principals page (F5, `spike`).
 - `docs/parity/FEATURES.md` is the matrix; `node scripts/parity-summary.mjs` counts statuses. `docs/parity/WORKLOG.md` is the log. Update both with every change.
-- `.local/headlamp-issue.md` is the upstream issue draft and `.local/screenshots/` has the S6 screenshots (both gitignored). Bracketed items in the draft still need confirming, and its "before writing any code" line is now out of date.
+- `.local/headlamp-issue.md` is the upstream issue draft and `.local/screenshots/` has screenshots (both gitignored). Both predate the rules: the screenshots show old ratings, and the draft's "before writing any code" line and bracketed items need attention.
 
-## Next steps, in order
+## Next steps
 
-1. **Decide how noisy ratings should be** and update the issue draft: any `delete` rates a role "Critical (destructive)", and any binding to `system:authenticated` does too. Then post the issue (user's call).
-2. **Principal detail** (F6 with S1 and S2): what a subject may do, and the findings with their resources and verbs.
-3. **Port L7** (verb classification).
-4. **Resource access view** (F7), which gives L4 a UI. Needs the resource-to-grants join.
+1. Independent check of the code against the rules (a fresh reviewer with no context).
+2. Update the issue draft and screenshots, then post it (user's call).
+3. Who can access a resource (rules section 8, F7).
+4. Principal permissions view (F6).
 
 ## Things to know
 

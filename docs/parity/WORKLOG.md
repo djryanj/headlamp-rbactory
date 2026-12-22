@@ -163,3 +163,19 @@ A reviewer with no conversation context checked `src/` against `docs/security-an
 - **Under-reported (shows "No findings" or "Low"):** R02, R05 to R08, R12 to R14, R19 (node proxy, tokens, impersonation, running or entering pods, certificates, PersistentVolumes, webhooks, port-forward); ordinary writes and reads (R18, R21 to R24); combinations C1 to C3; implicit groups for principals (P1); `system:serviceaccounts`, `system:anonymous`, `system:masters` subjects (B01, B03, B04); principals and bindings with missing roles shown as definite (P5, B07).
 - **Over-reported:** any binding to `system:authenticated` is critical, including stock discovery bindings (B02); every delete is critical (R17); ConfigMaps and ServiceAccounts rated like Secrets (R20); API groups ignored (M2); cluster-scoped rules counted through a RoleBinding (S2); a finding from the role name alone.
 - **Errors in the rules themselves, to fix first:** `patch` or `update` on Secrets returns the object, so it discloses; `bind` through a RoleBinding is effective in that namespace (checked in `escalation_check.go`), so S2 is wrong for it; `patch` on pods can change the image; named-object downgrades are wrong for R01, R03 and R12; C1 omits `patch`; constrained impersonation uses `authentication.k8s.io` (checked); `get` alone no longer opens exec from 1.35 (feature gate checked); duplicate ID R07.
+
+## 2026-12-22: Analysis rebuilt from the rules
+
+**The original analysis was broken and did not follow the Kubernetes implementation** (user's wording). It ignored API groups and `resourceNames`, treated `*` inconsistently, rated by role name, and missed most documented escalation paths. The port had reproduced it faithfully and called that `parity`. Parity no longer applies to the analysis: L1 to L4 are `drop`, L16 is `new`.
+
+**Rules fixed first**, from the review above: `patch`/`update` on Secrets disclose them; `bind` works through a RoleBinding; `patch` on pods is a workload change; named-object downgrades for R01, R03, R12; `patch` in C1; constrained impersonation (R26); B05 withdrawn. **Decisions (user):** the proposals for D1 to D5; D6 is that built-in objects are rated like any other and can be filtered out (section 10).
+
+**Code:** the rule tables are data (`catalogue.ts`), evaluated by `analyze.ts`. Removed the five old analysis modules, their tests and `scripts/differential-analysis.mjs` (nothing left to compare with).
+
+**Visible changes:** ratings cite rule IDs; unreadable roles show "Unknown" or "At least"; "No findings" is neutral; Origin columns and "Hide built-in" (F3 of the rules).
+
+**Failure:** a test fixture without `apiGroups` had passed against the old code. Such a rule grants nothing.
+
+**Not implemented:** section 8 (who can access a resource, F7).
+
+**Not decided:** the principal page rates the `system:masters` group by its bindings; B04 is applied to bindings only, and section 7 does not say which is meant.

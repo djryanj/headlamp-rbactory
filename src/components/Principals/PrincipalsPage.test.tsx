@@ -84,7 +84,7 @@ beforeEach(() => {
   lists = {
     Role: list(
       object('Role', 'secrets', 'demo', {
-        rules: [{ resources: ['secrets'], verbs: ['get'] }],
+        rules: [{ apiGroups: [''], resources: ['secrets'], verbs: ['get'] }],
       })
     ),
     ClusterRole: list(),
@@ -111,15 +111,34 @@ describe('PrincipalsPage', () => {
       'roleBinding/demo/b'
     );
     expect(row).toHaveTextContent('Critical (sensitive)');
+    expect(row).toHaveTextContent('Custom');
   });
 
   it('explains a rating on request', async () => {
     render(<PrincipalsPage />);
     await userEvent.click(screen.getByRole('button', { name: 'Why is ann rated this way' }));
     const dialog = screen.getByRole('dialog', { name: 'User ann' });
-    expect(within(dialog).getByRole('list', { name: 'From Role demo/secrets' })).toHaveTextContent(
-      'secrets get'
-    );
+    expect(
+      within(dialog).getByRole('list', {
+        name: 'From Role secrets, by binding b, in namespace demo',
+      })
+    ).toHaveTextContent('secrets get');
+  });
+
+  it('F3 can hide built-in principals', async () => {
+    const labels = { 'kubernetes.io/bootstrapping': 'rbac-defaults' };
+    lists.ClusterRoleBinding = list({
+      kind: 'ClusterRoleBinding',
+      cluster: 'c',
+      metadata: { name: 'system:x', labels },
+      roleRef: { kind: 'ClusterRole', name: 'gone' },
+      subjects: [{ kind: 'Group', name: 'system:x' }],
+    });
+    render(<PrincipalsPage />);
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Hide built-in' }));
+    expect(screen.getAllByRole('row')).toHaveLength(1);
+    expect(screen.getByRole('row')).toHaveTextContent('ann');
   });
 
   it('waits until every list has answered', () => {
@@ -133,6 +152,7 @@ describe('PrincipalsPage', () => {
     lists.ClusterRoleBinding = forbidden;
     render(<PrincipalsPage />);
     expect(screen.getByRole('alert')).toHaveTextContent('Roles, ClusterRoleBindings');
+    // ann is in system:authenticated, and nothing is known about the role.
     expect(screen.getByRole('row')).toHaveTextContent('Unknown');
   });
 });

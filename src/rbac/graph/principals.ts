@@ -14,12 +14,16 @@
  * limitations under the License.
  */
 
-// The principal list that the original Go backend computed (rows L15 and F5).
+// Section 7 of docs/security-analysis-rules.md: who the bindings name, and what each one gets.
 
-import { analyzePrincipalSecurity } from '../analysis/principalAnalysis';
-import { analyzeRoleSecurity } from '../analysis/roleAnalysis';
-import { riskOfIssues } from '../analysis/roleRisk';
-import type { BindingLike, Risk, RoleLike, SecurityIssue, Subject } from '../types';
+import {
+  analyzeRules,
+  findCombinations,
+  highestLevel,
+  Scope,
+  sortFindings,
+} from '../analysis/analyze';
+import type { BindingLike, Finding, PolicyRule, Rating, Subject } from '../types';
 import { IndexedRole, resolveRoleRef, RoleIndex } from './roleRef';
 
 export interface PrincipalBinding extends BindingLike {
@@ -27,83 +31,179 @@ export interface PrincipalBinding extends BindingLike {
   name: string;
   namespace?: string;
   cluster?: string;
+  /** F1. */
+  builtIn?: boolean;
+}
+
+/** One binding applying to a principal. */
+export interface Grant {
+  binding: PrincipalBinding;
+  /** Absent when the role does not exist or cannot be read. */
+  role?: IndexedRole;
+  /** The group the principal gets it through; absent when the binding names the principal. */
+  via?: string;
+  /** Where it applies; absent means cluster-wide. */
+  namespace?: string;
+  findings: Finding[];
+}
+
+/** Section 5.5 findings that need more than one of the grants. */
+export interface Combination {
+  namespace?: string;
+  findings: Finding[];
 }
 
 export interface Principal extends Subject {
   cluster?: string;
+  /** The bindings that name it. */
   bindings: PrincipalBinding[];
-  /** The bound roles that could be found. */
-  roles: IndexedRole[];
-  /** Those of `roles` that a ClusterRoleBinding grants. */
-  clusterWideRoles: IndexedRole[];
-  /** Some bound role does not exist or cannot be read, so the rating may be too low. */
-  missingRoles: boolean;
-  risk: Risk;
+  grants: Grant[];
+  combinations: Combination[];
+  builtIn: boolean;
+  rating: Rating;
 }
 
-interface Collected {
-  subject: Subject;
-  cluster?: string;
-  bindings: Set<PrincipalBinding>;
-  roles: Set<IndexedRole>;
-  clusterWideRoles: Set<IndexedRole>;
-  missingRoles: boolean;
+const SA_USER = /^system:serviceaccount:([^:]+):([^:]+)$/;
+
+/** P3: who a binding's subject is, or null when it matches nobody. */
+function identify(subject: Subject, binding: PrincipalBinding): Subject | null {
+  const { kind, name } = subject;
+  if (kind === 'ServiceAccount') {
+    const namespace = subject.namespace || binding.namespace;
+    return namespace ? { kind, name, namespace } : null;
+  }
+  const sa = kind === 'User' && SA_USER.exec(name);
+  return sa ? { kind: 'ServiceAccount', namespace: sa[1], name: sa[2] } : { kind, name };
 }
 
-/** Every subject named by a binding, with what it is bound to. Sorted by kind, name, namespace. */
-export function listPrincipals(bindings: PrincipalBinding[], index: RoleIndex): Principal[] {
-  const collected = new Map<string, Collected>();
+/** P1: the groups a principal always belongs to. */
+function implicitGroups({ kind, name, namespace }: Subject): string[] {
+  if (kind === 'ServiceAccount') {
+    return [
+      'system:serviceaccounts',
+      `system:serviceaccounts:${namespace}`,
+      'system:authenticated',
+    ];
+  }
+  if (kind !== 'User') return [];
+  return [name === 'system:anonymous' ? 'system:unauthenticated' : 'system:authenticated'];
+}
+
+const scopeOf = (b: PrincipalBinding): Scope =>
+  b.kind === 'ClusterRoleBinding' ? 'cluster' : 'namespace';
+
+/** One finding per ID, keeping the highest. */
+function strongest(findings: Finding[]): Finding[] {
+  const byId = new Map<string, Finding>();
+  for (const f of sortFindings(findings)) if (!byId.has(f.id)) byId.set(f.id, f);
+  return [...byId.values()];
+}
+
+/** P4: combinations across the grants that share a scope. */
+function combine(grants: Grant[]): Combination[] {
+  const rulesOf = (list: Grant[]): PolicyRule[] => [
+    ...new Set(list.flatMap(g => g.role?.rules ?? [])),
+  ];
+  const clusterWide = grants.filter(g => !g.namespace);
+  const found: Combination[] = [];
+  const atCluster = findCombinations(rulesOf(clusterWide), 'cluster');
+  if (atCluster.length) found.push({ findings: atCluster });
+  const known = new Set(atCluster.map(f => `${f.id} ${f.level}`));
+
+  for (const namespace of new Set(grants.flatMap(g => g.namespace ?? []))) {
+    const here = grants.filter(g => g.namespace === namespace);
+    const findings = findCombinations(rulesOf([...clusterWide, ...here]), 'namespace').filter(
+      f => !known.has(`${f.id} ${f.level}`)
+    );
+    if (findings.length) found.push({ namespace, findings });
+  }
+  return found;
+}
+
+/**
+ * Every subject named by a binding, with what it gets. Pass `complete: false` when some list
+ * could not be read. Sorted by kind, name, namespace.
+ */
+export function listPrincipals(
+  bindings: PrincipalBinding[],
+  index: RoleIndex,
+  { complete = true }: { complete?: boolean } = {}
+): Principal[] {
+  const named = new Map<
+    string,
+    { subject: Subject; cluster?: string; bindings: Set<PrincipalBinding> }
+  >();
+  const byGroup = new Map<string, PrincipalBinding[]>();
+  const groupKey = (cluster: string | undefined, name: string) => JSON.stringify([cluster, name]);
 
   for (const binding of bindings) {
-    const role = resolveRoleRef(binding, index);
-    for (const { kind, name, namespace: ns } of binding.subjects ?? []) {
-      // Only service accounts are namespaced; in a RoleBinding the namespace may be omitted.
-      const namespace = kind === 'ServiceAccount' ? ns || binding.namespace : undefined;
-      const key = JSON.stringify([binding.cluster, kind, name, namespace]);
-      let entry = collected.get(key);
+    for (const subject of binding.subjects ?? []) {
+      const who = identify(subject, binding);
+      if (!who) continue;
+      const key = JSON.stringify([binding.cluster, who.kind, who.name, who.namespace]);
+      let entry = named.get(key);
       if (!entry) {
-        entry = {
-          subject: { kind, name, ...(namespace ? { namespace } : {}) },
-          cluster: binding.cluster,
-          bindings: new Set(),
-          roles: new Set(),
-          clusterWideRoles: new Set(),
-          missingRoles: false,
-        };
-        collected.set(key, entry);
+        entry = { subject: who, cluster: binding.cluster, bindings: new Set() };
+        named.set(key, entry);
       }
       entry.bindings.add(binding);
-      if (!role) entry.missingRoles = true;
-      else {
-        entry.roles.add(role);
-        if (binding.kind === 'ClusterRoleBinding') entry.clusterWideRoles.add(role);
+      if (who.kind === 'Group') {
+        const k = groupKey(binding.cluster, who.name);
+        const list = byGroup.get(k);
+        if (list) list.push(binding);
+        else byGroup.set(k, [binding]);
       }
     }
   }
 
-  const cache = new Map<RoleLike, SecurityIssue[]>();
-  const analyze = (role: RoleLike) => {
-    let issues = cache.get(role);
-    if (!issues) cache.set(role, (issues = analyzeRoleSecurity(role)));
-    return issues;
+  // Every principal in a group shares these, so work each out once.
+  const resolved = new Map<PrincipalBinding, Omit<Grant, 'via'>>();
+  const grantOf = (binding: PrincipalBinding) => {
+    let grant = resolved.get(binding);
+    if (!grant) {
+      const role = resolveRoleRef(binding, index);
+      const scope = scopeOf(binding);
+      grant = {
+        binding,
+        role,
+        namespace: scope === 'cluster' ? undefined : binding.namespace,
+        findings: role ? roleFindings(role, scope) : [],
+      };
+      resolved.set(binding, grant);
+    }
+    return grant;
+  };
+  const cache = new Map<IndexedRole, Partial<Record<Scope, Finding[]>>>();
+  const roleFindings = (role: IndexedRole, scope: Scope) => {
+    const entry = cache.get(role) ?? {};
+    cache.set(role, entry);
+    return (entry[scope] ??= analyzeRules(role.rules ?? [], scope));
   };
 
-  const principals = [...collected.values()].map(entry => {
-    const issues = analyzePrincipalSecurity(entry.subject, [...entry.roles], role => {
-      const found = analyze(role);
-      // A ClusterRole granted only by RoleBindings is not cluster-wide.
-      return entry.clusterWideRoles.has(role as IndexedRole)
-        ? found
-        : found.filter(i => i.details.type !== 'cluster-scope');
-    });
+  const principals = [...named.values()].map(({ subject, cluster, bindings: own }): Principal => {
+    const grants: Grant[] = [...own].map(b => ({ ...grantOf(b) }));
+    for (const via of implicitGroups(subject)) {
+      for (const b of byGroup.get(groupKey(cluster, via)) ?? []) {
+        if (!own.has(b)) grants.push({ ...grantOf(b), via });
+      }
+    }
+    const combinations = combine(grants);
+    const findings = strongest([
+      ...grants.flatMap(g => g.findings),
+      ...combinations.flatMap(c => c.findings),
+    ]);
     return {
-      ...entry.subject,
-      cluster: entry.cluster,
-      bindings: [...entry.bindings],
-      roles: [...entry.roles],
-      clusterWideRoles: [...entry.clusterWideRoles],
-      missingRoles: entry.missingRoles,
-      risk: riskOfIssues(issues),
+      ...subject,
+      cluster,
+      bindings: [...own],
+      grants,
+      combinations,
+      builtIn: [...own].every(b => b.builtIn),
+      rating: {
+        level: highestLevel(findings),
+        findings,
+        complete: complete && grants.every(g => g.role),
+      },
     };
   });
 

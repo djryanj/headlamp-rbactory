@@ -34,6 +34,7 @@ export default function MatchingRules({ rules }: { rules: PolicyRule[] }) {
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
   const join = (values: string[] | undefined) => values?.join(', ') ?? '';
+  const hasUrls = rules.some(rule => rule.nonResourceURLs?.length);
 
   return (
     <Box>
@@ -55,6 +56,7 @@ export default function MatchingRules({ rules }: { rules: PolicyRule[] }) {
                 <TableCell>{t('API Groups')}</TableCell>
                 <TableCell>{t('Resources')}</TableCell>
                 <TableCell>{t('Resource Names')}</TableCell>
+                {hasUrls && <TableCell>{t('Non-resource URLs')}</TableCell>}
                 <TableCell>{t('Verbs')}</TableCell>
               </TableRow>
             </TableHead>
@@ -65,6 +67,7 @@ export default function MatchingRules({ rules }: { rules: PolicyRule[] }) {
                   <TableCell>{join(rule.apiGroups?.map(g => g || 'core'))}</TableCell>
                   <TableCell>{join(rule.resources)}</TableCell>
                   <TableCell>{join(rule.resourceNames)}</TableCell>
+                  {hasUrls && <TableCell>{join(rule.nonResourceURLs)}</TableCell>}
                   <TableCell>{join(rule.verbs)}</TableCell>
                 </TableRow>
               ))}

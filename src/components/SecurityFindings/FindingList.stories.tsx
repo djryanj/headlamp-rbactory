@@ -15,7 +15,7 @@
  */
 
 import type { Meta, StoryFn } from '@storybook/react';
-import { analyzeRoleSecurity } from '../../rbac/analysis/roleAnalysis';
+import { analyzeRole } from '../../rbac/analysis/analyze';
 import FindingList from './FindingList';
 
 export default {
@@ -32,5 +32,5 @@ const role = {
 };
 
 export const RiskyRole: StoryFn = () => (
-  <FindingList label="From its rules" issues={analyzeRoleSecurity(role)} role={role} />
+  <FindingList label="From its rules" findings={analyzeRole(role)} />
 );

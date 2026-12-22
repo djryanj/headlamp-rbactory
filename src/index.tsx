@@ -21,10 +21,10 @@ import {
   registerSidebarEntry,
 } from '@kinvolk/headlamp-plugin/lib';
 import PrincipalsPage from './components/Principals/PrincipalsPage';
-import { addRiskColumn } from './components/RiskBadge/riskColumn';
+import { addRiskColumns } from './components/RiskBadge/riskColumn';
 import SecuritySection from './components/SecurityFindings/SecuritySection';
 
-registerResourceTableColumnsProcessor(addRiskColumn);
+registerResourceTableColumnsProcessor(addRiskColumns);
 registerDetailsViewSection(SecuritySection);
 
 // Sidebar labels are set outside React, where there is no plugin translator.

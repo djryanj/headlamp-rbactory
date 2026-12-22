@@ -19,39 +19,49 @@
 import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import { Alert, Typography } from '@mui/material';
-import { analyzeBindingSecurity } from '../../rbac/analysis/bindingAnalysis';
-import { analyzeRoleSecurity } from '../../rbac/analysis/roleAnalysis';
+import { analyzeRole, assessBinding } from '../../rbac/analysis/analyze';
 import type { Principal } from '../../rbac/graph/principals';
-import { IndexedRole, resolveRoleRef } from '../../rbac/graph/roleRef';
-import type { SecurityIssue } from '../../rbac/types';
+import { resolveRoleRef } from '../../rbac/graph/roleRef';
 import { BindingObject, RoleObject, toBinding } from '../rbacObjects';
+import { useRiskText } from '../RiskBadge/useRiskText';
 import { useRoleIndex } from '../useRoleIndex';
 import FindingList from './FindingList';
 
-/** The role's findings; "cluster-wide" only counts when the grant can be cluster-wide. */
-function roleIssues(role: RoleObject | IndexedRole, clusterWide: boolean): SecurityIssue[] {
-  const issues = analyzeRoleSecurity(role);
-  return clusterWide ? issues : issues.filter(i => i.details.type !== 'cluster-scope');
-}
-
+/** E5. */
 function Empty() {
   const { t } = useTranslation();
   return (
     <Typography variant="body2">
-      {t('No findings (this check does not cover every risk, such as impersonation)')}
+      {t('No findings (this does not mean safe, because not every risk is checked)')}
     </Typography>
+  );
+}
+
+function RoleFindings({ role }: { role: RoleObject }) {
+  const { t } = useTranslation();
+  const { scope } = useRiskText();
+  const findings = analyzeRole(role);
+  if (!findings.length) return <Empty />;
+  // S3 and S4: where the role can be bound decides what it was rated by.
+  const where =
+    role.kind === 'ClusterRole'
+      ? t('as bound cluster-wide')
+      : scope(role.metadata?.namespace ?? '');
+  return (
+    <FindingList label={t('From its rules, {{scope}}', { scope: where })} findings={findings} />
   );
 }
 
 function BindingFindings({ binding: object }: { binding: BindingObject }) {
   const { t } = useTranslation();
+  const { scope } = useRiskText();
   const index = useRoleIndex();
   if (!index) return <>…</>;
 
   const binding = toBinding(object);
   const role = resolveRoleRef(binding, index);
-  const own = analyzeBindingSecurity(binding);
-  const inherited = role ? roleIssues(role, binding.kind === 'ClusterRoleBinding') : [];
+  const { subjectFindings, roleFindings } = assessBinding(binding, role);
+  const where = scope(binding.kind === 'ClusterRoleBinding' ? undefined : binding.namespace);
 
   return (
     <>
@@ -60,39 +70,74 @@ function BindingFindings({ binding: object }: { binding: BindingObject }) {
           {t('Role not found or not readable, so only the binding was checked')}
         </Alert>
       )}
-      {own.length > 0 && <FindingList label={t('From this binding')} issues={own} />}
-      {role && inherited.length > 0 && (
+      {subjectFindings.length > 0 && (
         <FindingList
-          label={t('From {{kind}} {{name}}', { kind: role.kind, name: role.name })}
-          issues={inherited}
-          role={role}
+          label={t('From this binding, {{scope}}', { scope: where })}
+          findings={subjectFindings}
         />
       )}
-      {role && !own.length && !inherited.length && <Empty />}
+      {role && roleFindings.length > 0 && (
+        <FindingList
+          label={t('From {{kind}} {{name}}, {{scope}}', {
+            kind: role.kind,
+            name: role.name,
+            scope: where,
+          })}
+          findings={roleFindings}
+        />
+      )}
+      {role && !subjectFindings.length && !roleFindings.length && <Empty />}
     </>
   );
 }
 
-/** Findings per role, so that every role that contributes is explained. */
+/** Findings per grant, so that every role, binding and scope that contributes is named. */
 export function PrincipalFindings({ principal }: { principal: Principal }) {
   const { t } = useTranslation();
-  const groups = principal.roles
-    .map(role => ({ role, issues: roleIssues(role, principal.clusterWideRoles.includes(role)) }))
-    .filter(g => g.issues.length);
-  if (!groups.length) return <Empty />;
+  const { scope } = useRiskText();
+  const { grants, combinations, rating } = principal;
+  const found = grants.filter(g => g.findings.length);
+
   return (
     <>
-      {groups.map(({ role, issues }) => (
+      {!rating.complete && (
+        <Alert severity="warning">
+          {t('Not everything could be read, so this rating may be too low')}
+        </Alert>
+      )}
+      {combinations.map(({ namespace, findings }) => (
         <FindingList
-          key={`${role.kind}/${role.namespace}/${role.name}`}
-          label={t('From {{kind}} {{name}}', {
-            kind: role.kind,
-            name: role.namespace ? `${role.namespace}/${role.name}` : role.name,
-          })}
-          issues={issues}
-          role={role}
+          key={namespace ?? ''}
+          label={t('Combined permissions, {{scope}}', { scope: scope(namespace) })}
+          findings={findings}
         />
       ))}
+      {found.map(({ binding, role, via, namespace, findings }) => {
+        const values = {
+          kind: role!.kind,
+          name: role!.name,
+          binding: binding.name,
+          scope: scope(namespace),
+        };
+        return (
+          <FindingList
+            key={[binding.kind, binding.namespace, binding.name, via].join('/')}
+            label={
+              via
+                ? t(
+                    'From {{kind}} {{name}}, by binding {{binding}}, {{scope}}, through group {{group}}',
+                    {
+                      ...values,
+                      group: via,
+                    }
+                  )
+                : t('From {{kind}} {{name}}, by binding {{binding}}, {{scope}}', values)
+            }
+            findings={findings}
+          />
+        );
+      })}
+      {rating.complete && !found.length && !combinations.length && <Empty />}
     </>
   );
 }
@@ -103,12 +148,7 @@ export default function SecuritySection({ resource }: { resource: any }) {
   const kind: string | undefined = resource?.kind;
   let content;
   if (kind === 'Role' || kind === 'ClusterRole') {
-    const issues = roleIssues(resource, kind === 'ClusterRole');
-    content = issues.length ? (
-      <FindingList label={t('From its rules')} issues={issues} role={resource} />
-    ) : (
-      <Empty />
-    );
+    content = <RoleFindings role={resource} />;
   } else if (kind === 'RoleBinding' || kind === 'ClusterRoleBinding') {
     content = <BindingFindings binding={resource} />;
   } else {

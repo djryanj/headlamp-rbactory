@@ -67,95 +67,61 @@ export type SecurityLevel =
   | 'low' // Read-only access
   | 'safe'; // Minimal risk
 
-export type ResourceVerbMap = Record<string, string[]>;
+/** A rule ID from docs/security-analysis-rules.md. */
+export type RuleId =
+  | 'R01'
+  | 'R02'
+  | 'R03'
+  | 'R04'
+  | 'R05'
+  | 'R06'
+  | 'R07'
+  | 'R08'
+  | 'R09'
+  | 'R10'
+  | 'R11'
+  | 'R12'
+  | 'R13'
+  | 'R14'
+  | 'R15'
+  | 'R16'
+  | 'R17'
+  | 'R18'
+  | 'R19'
+  | 'R20'
+  | 'R21'
+  | 'R22'
+  | 'R23'
+  | 'R24'
+  | 'R25'
+  | 'R26'
+  | 'C1'
+  | 'C2'
+  | 'C3'
+  | 'B01'
+  | 'B02'
+  | 'B03'
+  | 'B04'
+  | 'B06';
 
-/** Per-issue payload. Extended as more analyses are ported (bindings, principals, access). */
-export type IssueDetails =
-  | {
-      type: 'wildcard-all';
-      apiGroups: string[];
-      resourceVerbMap: ResourceVerbMap;
-      affectedRules: number;
-    }
-  | { type: 'wildcard-verbs'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
-  | { type: 'wildcard-resources'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
-  | {
-      type: 'sensitive-resources';
-      resourceVerbMap: ResourceVerbMap;
-      affectedRules: number;
-      /** Every rule behind the finding names its objects, none of them secrets. */
-      namedOnly?: boolean;
-    }
-  | {
-      type: 'destructive-verbs';
-      resourceVerbMap: ResourceVerbMap;
-      affectedRules: number;
-      /** Every rule behind the finding names its objects, none of them secrets. */
-      namedOnly?: boolean;
-    }
-  | { type: 'rbac-modification'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
-  | { type: 'cluster-scope'; affectedRules: number; namespaceCount: 'all' | number }
-  | { type: 'cluster-admin-binding'; roleName: string; subjectCount: number; subjects: string[] }
-  | { type: 'cluster-binding'; subjectCount: number; subjects: string[]; roleName?: string }
-  | { type: 'wildcard-subject'; subjects: string[]; roleName?: string }
-  | { type: 'authenticated-group'; groupName: string; subjects: string[]; roleName?: string }
-  | { type: 'unauthenticated-group'; groupName: string; subjects: string[]; roleName?: string }
-  | { type: 'service-account'; name: string; namespace?: string }
-  | {
-      type: 'public-resource-access';
-      resourceType: string;
-      resourceName: string;
-      groupNames: string[];
-      principals: string[];
-    }
-  | {
-      type: 'sensitive-resource-exposure';
-      resourceType: string;
-      resourceName: string;
-      principalCount: number;
-      hasReadAccess: boolean;
-      hasWriteAccess: boolean;
-      principals: string[];
-    }
-  | {
-      type: 'unrestricted-delete-access';
-      resourceType: string;
-      resourceName: string;
-      principalCount: number;
-      principals: string[];
-    }
-  | {
-      type: 'wildcard-resource-access';
-      principalCount: number;
-      wildcardVerbs: string[];
-      principals: string[];
-    }
-  | {
-      type: 'excessive-access';
-      principalCount: number;
-      resourceType: string;
-      hasWriteAccess: boolean;
-      hasDeleteAccess: boolean;
-      principals: string[];
-    }
-  | {
-      type: 'cluster-wide-resource-access';
-      principalCount: number;
-      resourceType: string;
-      resourceName: string;
-      principals: string[];
-    };
-
-export interface SecurityIssue {
-  severity: SecurityLevel;
-  title: string;
-  description: string;
-  details: IssueDetails;
+export interface Finding {
+  id: RuleId;
+  level: SecurityLevel;
+  /** The level is lower than usual because every rule behind it names its objects. */
+  namedOnly: boolean;
+  /** What triggered it, in the PolicyRules' own terms: resource or URL to verbs. */
+  permissions: Record<string, string[]>;
+  /** The PolicyRules that triggered it. */
+  rules: PolicyRule[];
+  /** For findings about the subjects of a binding. */
+  subjects?: string[];
 }
 
-export interface Risk {
-  /** Highest severity among the issues, or 'safe' when there are none. */
+export interface Rating {
+  /** Highest level among the findings, or 'safe' when there are none. */
   level: SecurityLevel;
-  /** Highest severity first. */
-  issues: SecurityIssue[];
+  /** Highest level first. */
+  findings: Finding[];
+  /** False when something could not be read, so the level may be too low. */
+  complete: boolean;
 }
