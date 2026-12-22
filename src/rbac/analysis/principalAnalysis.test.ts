@@ -57,3 +57,18 @@ describe('analyzePrincipalSecurity', () => {
     expect(issue.details).toEqual({ type: 'service-account', name: 'ci' });
   });
 });
+
+describe('analyzePrincipalSecurity with differing severities', () => {
+  it('keeps the most severe finding of each type, whatever the role order', () => {
+    const rule = { resources: ['configmaps'], verbs: ['get'] };
+    const limited = { kind: 'Role', rules: [{ ...rule, resourceNames: ['one'] }] };
+    const open = { kind: 'Role', rules: [rule] };
+    for (const roles of [
+      [limited, open],
+      [open, limited],
+    ]) {
+      const issues = analyzePrincipalSecurity({ kind: 'User', name: 'ann' }, roles);
+      expect(issues.map(i => i.severity)).toEqual(['critical-sensitive']);
+    }
+  });
+});

@@ -54,24 +54,45 @@ const randomRole = () => ({
           apiGroups: some(API_GROUPS, 2),
           resources: some(RESOURCES, 4),
           verbs: some(VERBS, 4),
+          resourceNames: random(4) === 0 ? ['one'] : undefined,
         })),
 });
 
-// Intended differences (see WORKLOG.md): em dashes became commas, and a "*" verb counts as every
-// verb. Where a role has one, the three findings that changes are left out of the comparison.
+// Intended differences (see WORKLOG.md): em dashes became commas, and three rating changes. A
+// "*" verb counts as every verb, and a "*" resource includes the sensitive ones: where a role has
+// one, the findings this changes are left out of the comparison. Access limited to named objects
+// is rated lower: where a role names objects, severity is not compared for those findings.
 const WILDCARD_CHANGES = ['sensitive-resources', 'destructive-verbs', 'rbac-modification'];
-const normalize = (issues, roles) => {
-  const wildcard = roles.some(r => r?.rules?.some(rule => rule.verbs?.includes('*')));
+const NAMED_CHANGES = ['sensitive-resources', 'destructive-verbs'];
+// `merged`: principals keep the most severe finding of a type, which may come from another role.
+const normalize = (issues, roles, merged) => {
+  const rules = roles.flatMap(r => r?.rules ?? []);
+  const omitted = [
+    ...(rules.some(r => r.verbs?.includes('*')) ? WILDCARD_CHANGES : []),
+    ...(rules.some(r => r.resources?.includes('*')) ? ['sensitive-resources'] : []),
+  ];
+  const named = rules.some(r => r.resourceNames?.length);
   return issues
-    .filter(i => !(wildcard && WILDCARD_CHANGES.includes(i.details.type)))
-    .map(i => ({ ...i, description: i.description.replace('—', ', ') }));
+    .filter(i => !omitted.includes(i.details.type))
+    .map(i => {
+      const issue = { ...i, description: i.description.replace('—', ', ') };
+      if (named && NAMED_CHANGES.includes(i.details.type)) {
+        if (merged) return i.details.type;
+        const { namedOnly, ...details } = i.details;
+        return { ...issue, severity: 'any', details };
+      }
+      return issue;
+    });
 };
 
 let differences = 0;
 const seenTypes = new Set();
 function compare(name, expected, actual, input, roles = []) {
   expected.forEach(i => seenTypes.add(i.details.type));
-  if (isDeepStrictEqual(normalize(expected, roles), normalize(actual, roles))) return;
+  if (isDeepStrictEqual(
+      normalize(expected, roles, name === 'principal'),
+      normalize(actual, roles, name === 'principal')
+    )) return;
   if (differences++ < 3) console.log('DIFFERENT', name, JSON.stringify({ input, expected, actual }));
 }
 

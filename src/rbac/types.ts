@@ -79,8 +79,20 @@ export type IssueDetails =
     }
   | { type: 'wildcard-verbs'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
   | { type: 'wildcard-resources'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
-  | { type: 'sensitive-resources'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
-  | { type: 'destructive-verbs'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
+  | {
+      type: 'sensitive-resources';
+      resourceVerbMap: ResourceVerbMap;
+      affectedRules: number;
+      /** Every rule behind the finding names its objects, none of them secrets. */
+      namedOnly?: boolean;
+    }
+  | {
+      type: 'destructive-verbs';
+      resourceVerbMap: ResourceVerbMap;
+      affectedRules: number;
+      /** Every rule behind the finding names its objects, none of them secrets. */
+      namedOnly?: boolean;
+    }
   | { type: 'rbac-modification'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
   | { type: 'cluster-scope'; affectedRules: number; namespaceCount: 'all' | number }
   | { type: 'cluster-admin-binding'; roleName: string; subjectCount: number; subjects: string[] }

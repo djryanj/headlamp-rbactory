@@ -109,6 +109,14 @@ describe('SecuritySection', () => {
     );
   });
 
+  it('says when a lower rating is because the objects are named', () => {
+    const rules = [{ resources: ['configmaps'], resourceNames: ['one'], verbs: ['get'] }];
+    render(<SecuritySection resource={{ ...clusterRole, kind: 'Role', rules }} />);
+    const sensitive = finding('Sensitive Resource Access');
+    expect(sensitive).toHaveTextContent('Medium');
+    expect(sensitive).toHaveTextContent('Limited to named objects');
+  });
+
   it('says so when there are no findings, without claiming the role is safe', () => {
     render(<SecuritySection resource={{ ...clusterRole, kind: 'Role', rules: [] }} />);
     expect(screen.getByText(/No findings\. |No findings/)).toBeInTheDocument();

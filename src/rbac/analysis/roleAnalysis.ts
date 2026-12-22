@@ -15,8 +15,10 @@
  */
 
 // Port of FE components/RBACVisualizer/utils/securityAnalysis.ts `analyzeRoleSecurity` (parity row L1).
-// Behaviour, including its quirks, is pinned by roleAnalysis.test.ts. One deliberate deviation:
-// a "*" verb counts as every verb in the sensitive, destructive and RBAC modification checks.
+// Behaviour, including its quirks, is pinned by roleAnalysis.test.ts. Deliberate deviations:
+// - a "*" verb counts as every verb in the sensitive, destructive and RBAC modification checks;
+// - a "*" resource in the core API group counts as including the sensitive resources;
+// - sensitive and destructive access limited to named objects is "medium", except for secrets.
 // Titles and descriptions are English identifiers here; the UI translates them via the issue
 // `details.type` (see docs/parity/WORKLOG.md).
 
@@ -62,12 +64,24 @@ function buildResourceVerbMap(
 const isWildcardAll = (r: PolicyRule) =>
   has(r.resources, '*') && has(r.verbs, '*') && (has(r.apiGroups, '*') || has(r.apiGroups, ''));
 
+/** "*" resources reach the sensitive ones only through the core group, which holds them. */
+const reachesSensitive = (r: PolicyRule) =>
+  hasAny(r.resources, SENSITIVE_RESOURCES) ||
+  (has(r.resources, '*') &&
+    (has(r.apiGroups, '') || has(r.apiGroups, '*')) &&
+    // A cluster-admin rule is already reported as such.
+    !isWildcardAll(r));
+
+/** True when no rule can reach a secret or an object it does not name. */
+const limitedToNamed = (rules: PolicyRule[]) =>
+  rules.every(r => !!r.resourceNames?.length && !hasAny(r.resources, ['secrets', '*']));
+
 /** Which rules each finding about rules is about. */
 const RULE_SELECTORS: Partial<Record<IssueDetails['type'], (rule: PolicyRule) => boolean>> = {
   'wildcard-all': isWildcardAll,
   'wildcard-verbs': r => has(r.verbs, '*'),
   'wildcard-resources': r => has(r.resources, '*'),
-  'sensitive-resources': r => hasAny(r.resources, SENSITIVE_RESOURCES),
+  'sensitive-resources': reachesSensitive,
   // A cluster-admin rule is already reported as such.
   'destructive-verbs': r => hasAny(r.verbs, DESTRUCTIVE_VERBS) && !isWildcardAll(r),
   'rbac-modification': r => hasAny(r.resources, RBAC_RESOURCES),
@@ -138,9 +152,11 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
 
   // Sensitive resources: flagged only when some rule on them has a dangerous verb.
   const sensitiveRules = matchingRules('sensitive-resources', role);
-  if (sensitiveRules.some(r => hasAny(r.verbs, SENSITIVE_ACCESS_VERBS))) {
+  const accessRules = sensitiveRules.filter(r => hasAny(r.verbs, SENSITIVE_ACCESS_VERBS));
+  if (accessRules.length > 0) {
+    const namedOnly = limitedToNamed(accessRules);
     issues.push({
-      severity: 'critical-sensitive',
+      severity: namedOnly ? 'medium' : 'critical-sensitive',
       title: 'Sensitive Resource Access',
       description:
         'This role grants access to sensitive resources like secrets, configmaps, or serviceaccounts.',
@@ -148,18 +164,20 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
         type: 'sensitive-resources',
         resourceVerbMap: buildResourceVerbMap(
           sensitiveRules,
-          resource => SENSITIVE_RESOURCES.includes(resource),
+          resource => resource === '*' || SENSITIVE_RESOURCES.includes(resource),
           r => r.verbs ?? []
         ),
         affectedRules: sensitiveRules.length,
+        ...(namedOnly ? { namedOnly } : {}),
       },
     });
   }
 
   const destructiveRules = matchingRules('destructive-verbs', role);
   if (destructiveRules.length > 0) {
+    const namedOnly = limitedToNamed(destructiveRules);
     issues.push({
-      severity: 'critical-destructive',
+      severity: namedOnly ? 'medium' : 'critical-destructive',
       title: 'Destructive Permissions',
       description:
         'This role includes delete or deletecollection verbs, which can permanently remove resources.',
@@ -171,6 +189,7 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
           r => (r.verbs ?? []).filter(v => DESTRUCTIVE_VERBS.includes(v))
         ),
         affectedRules: destructiveRules.length,
+        ...(namedOnly ? { namedOnly } : {}),
       },
     });
   }

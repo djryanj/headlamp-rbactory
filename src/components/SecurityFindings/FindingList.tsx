@@ -77,6 +77,11 @@ export default function FindingList({
               </Typography>
             </Box>
             <Typography variant="body2">{reasons[details.type]}</Typography>
+            {'namedOnly' in details && details.namedOnly && (
+              <Typography variant="body2">
+                {t('Limited to named objects, so it is rated lower (see the matching rules)')}
+              </Typography>
+            )}
             {'resourceVerbMap' in details && (
               <Box component="dl" sx={{ m: 0, mt: 0.5, fontFamily: 'monospace' }}>
                 {Object.entries(details.resourceVerbMap).map(([resource, verbs]) => (

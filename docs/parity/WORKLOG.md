@@ -141,6 +141,13 @@ A new page under Security, at `/rbactory/principals`, built on `listPrincipals`.
 
 **Table:** the "Why?" button was cut off at some widths. Columns now have explicit widths; checked at 1280, 1600, 1920 and 2100 px. Namespaced bindings are shown as `namespace/name`.
 
-**Still open**
-- `resources: ['*']` with `get` reads every secret but rates "High" (wildcard resources), not sensitive.
-- Ratings ignore `resourceNames`: reading one named ConfigMap rates the same as reading all of them.
+## 2026-12-22: Wildcard resources and named objects
+
+**Decision (user approved):**
+- A `*` resource counts as including the sensitive resources when the rule's `apiGroups` include `""` or `*`. A cluster-admin rule is not repeated.
+- Sensitive and destructive findings are `medium` when every rule behind them has `resourceNames` and none covers `secrets` or `*`. The finding says why.
+- Principals keep the most severe finding of each type. With equal severities the original kept the first, and now severities can differ, so the first could have hidden a worse one.
+
+**Differential:** random rules now include `resourceNames`. 0 differences outside the intended cases; dropping `patch` from the modify verbs still gives 2,240.
+
+**Still open:** a `*` resource in the RBAC API group does not count as RBAC modification (it rates "High" as wildcard resources).

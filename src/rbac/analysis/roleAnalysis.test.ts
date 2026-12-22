@@ -364,3 +364,65 @@ describe('a wildcard verb counts as every verb', () => {
     expect(issueTypes(['*'], ['*'])).toEqual(['wildcard-all']);
   });
 });
+
+const findingOf = (type: string, ...rules: object[]) =>
+  analyzeRoleSecurity({ kind: 'Role', rules }).find(i => i.details.type === type);
+
+// Deviation from the original, which only looked for the sensitive resources by name.
+describe('a wildcard resource includes the sensitive ones', () => {
+  it('when the rule covers the core API group', () => {
+    for (const apiGroups of [[''], ['*']]) {
+      expect(
+        findingOf('sensitive-resources', { apiGroups, resources: ['*'], verbs: ['get'] })
+      ).toMatchObject({
+        severity: 'critical-sensitive',
+        details: { resourceVerbMap: { '*': ['get'] } },
+      });
+    }
+  });
+
+  it('but not within another API group', () => {
+    const rule = { apiGroups: ['apps'], resources: ['*'], verbs: ['get'] };
+    expect(findingOf('sensitive-resources', rule)).toBeUndefined();
+  });
+
+  it('without repeating a cluster-admin rule', () => {
+    const rule = { apiGroups: ['*'], resources: ['*'], verbs: ['*'] };
+    expect(findingOf('sensitive-resources', rule)).toBeUndefined();
+  });
+});
+
+// Deviation from the original, which ignored resourceNames.
+describe('access limited to named objects', () => {
+  const named = (resource: string, verbs: string[]) => ({
+    apiGroups: [''],
+    resources: [resource],
+    resourceNames: ['one'],
+    verbs,
+  });
+
+  it.each(['sensitive-resources', 'destructive-verbs'])('rates %s as medium', type => {
+    const issue = findingOf(type, named('configmaps', ['get', 'delete']));
+    expect(issue).toMatchObject({ severity: 'medium', details: { namedOnly: true } });
+  });
+
+  it('stays critical for secrets', () => {
+    const rule = named('secrets', ['get', 'delete']);
+    expect(findingOf('sensitive-resources', rule)?.severity).toBe('critical-sensitive');
+    expect(findingOf('destructive-verbs', rule)?.severity).toBe('critical-destructive');
+    expect(findingOf('sensitive-resources', rule)?.details).not.toHaveProperty('namedOnly');
+  });
+
+  it('stays critical for every resource, which includes secrets', () => {
+    expect(findingOf('sensitive-resources', named('*', ['get']))?.severity).toBe(
+      'critical-sensitive'
+    );
+  });
+
+  it('stays critical when another rule grants the same without names', () => {
+    const open = { resources: ['configmaps'], verbs: ['get'] };
+    expect(findingOf('sensitive-resources', named('configmaps', ['get']), open)?.severity).toBe(
+      'critical-sensitive'
+    );
+  });
+});

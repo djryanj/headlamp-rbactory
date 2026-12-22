@@ -18,9 +18,10 @@
 
 import type { RoleLike, SecurityIssue, Subject } from '../types';
 import { analyzeRoleSecurity } from './roleAnalysis';
+import { getIssuePriority } from './severity';
 
 /**
- * Issues of the roles bound to a principal, one per type. `analyze` lets a caller that looks at
+ * Issues of the roles bound to a principal, one per type: the most severe, else the first. `analyze` lets a caller that looks at
  * many principals cache the analysis of each role.
  */
 export function analyzePrincipalSecurity(
@@ -30,7 +31,10 @@ export function analyzePrincipalSecurity(
 ): SecurityIssue[] {
   const byType = new Map<string, SecurityIssue>();
   for (const issue of roles.flatMap(analyze)) {
-    if (!byType.has(issue.details.type)) byType.set(issue.details.type, issue);
+    const kept = byType.get(issue.details.type);
+    if (!kept || getIssuePriority(issue) > getIssuePriority(kept)) {
+      byType.set(issue.details.type, issue);
+    }
   }
   const issues = [...byType.values()].map(issue => ({
     ...issue,
