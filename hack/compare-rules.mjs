@@ -18,6 +18,8 @@
 // which requests each one permits, and checks both directions:
 //   - missed: a permitted request whose rule (docs/security-analysis-rules.md) is not reported;
 //   - unfounded: a reported rule for which no request is permitted.
+// It also checks "who can" (section 8): the role's user is listed for a request exactly when the
+// server permits it.
 // REQUESTS below restates the rules as requests. It is written from the document, not from
 // src/rbac/analysis/catalogue.ts, so that the two can disagree. Levels are not compared.
 //
@@ -45,13 +47,20 @@ if (!context.startsWith('kind-')) throw new Error(`refusing to write to context 
 
 const out = mkdtempSync(join(tmpdir(), 'compare-rules-'));
 await build({
-  entryPoints: ['src/rbac/analysis/analyze.ts'],
+  stdin: {
+    contents: ['analysis/analyze', 'graph/whoCan', 'graph/roleRef']
+      .map(module => `export * from './src/rbac/${module}';`)
+      .join(''),
+    resolveDir: '.',
+  },
   outfile: join(out, 'analyze.mjs'),
   bundle: true,
   format: 'esm',
   logLevel: 'warning',
 });
-const { analyzeRules } = await import(pathToFileURL(join(out, 'analyze.mjs')).href);
+const { analyzeRules, indexRoles, whoCan } = await import(
+  pathToFileURL(join(out, 'analyze.mjs')).href
+);
 rmSync(out, { recursive: true });
 
 const RBAC = 'rbac.authorization.k8s.io';
@@ -414,6 +423,42 @@ try {
       )) &&
       (await any(CERTS, 'signers', 'approve', CLIENT_SIGNER));
     if (c3) permitted.set('C3', 'create, approve and sign a client certificate');
+
+    // Section 8: every request above, without a name and with each name the role could care about.
+    const index = indexRoles([{ kind: 'ClusterRole', name: user, rules }]);
+    const binding = {
+      kind: namespaced ? 'RoleBinding' : 'ClusterRoleBinding',
+      name: user,
+      ...(namespaced && { namespace: NS }),
+      roleRef: { kind: 'ClusterRole', name: user },
+      subjects: [{ kind: 'User', name: user }],
+    };
+    const lists = query =>
+      whoCan([binding], index, query).entries.some(entry => entry.name === user);
+    const check = async (query, expected, request) => {
+      if (lists(query) !== (await expected)) {
+        const kind = lists(query) ? 'unfounded' : 'missed';
+        problems.push({ kind, id: 'who-can', request, scope: binding.kind, rules });
+      }
+    };
+    const targets = new Map(
+      [...REQUESTS, ...own].map(r => [`${r.verb} ${r.group}/${r.resource}`, r])
+    );
+    for (const [request, { group, resource, verb }] of targets) {
+      const query = { group, resource, verb, ...(namespaced && { namespace: NS }) };
+      await check(query, any(group, resource, verb), request);
+      // A named create would be asked about an object that does not exist yet.
+      if (!resource.includes('/') && (verb === 'create' || verb === 'deletecollection')) continue;
+      // Through a RoleBinding, the only Namespace object is its own.
+      const ownNamespace = namespaced && group === '' && /^namespaces(\/|$)/.test(resource);
+      for (const name of ownNamespace ? [NS] : ['other', ...named]) {
+        await check(
+          { ...query, name },
+          may(group, resource, verb, name),
+          `${request} named ${name}`
+        );
+      }
+    }
 
     const scope = namespaced ? 'namespace' : 'cluster';
     const reported = new Set(analyzeRules(rules, scope).map(f => f.id));

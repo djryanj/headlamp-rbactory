@@ -14,10 +14,9 @@
  * limitations under the License.
  */
 
-import { K8s, useTranslation } from '@kinvolk/headlamp-plugin/lib';
+import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { Link, Loader, SectionBox, Table } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import {
-  Alert,
   Box,
   Button,
   Checkbox,
@@ -29,13 +28,11 @@ import {
 } from '@mui/material';
 import React from 'react';
 import { listPrincipals, Principal } from '../../rbac/graph/principals';
-import { indexRoles } from '../../rbac/graph/roleRef';
-import { BindingObject, RoleObject, toBinding, toIndexedRole } from '../rbacObjects';
 import RiskBadge from '../RiskBadge/RiskBadge';
 import { ratingLabel, ratingRank } from '../RiskBadge/riskColumn';
 import { useRiskText } from '../RiskBadge/useRiskText';
 import { PrincipalFindings, useMissingRoles } from '../SecurityFindings/SecuritySection';
-import { useListState } from '../useListState';
+import { useRbacData } from '../useRbacData';
 
 /** A column of links, one per line. */
 function Links({ children }: { children: React.ReactNode }) {
@@ -50,70 +47,11 @@ export default function PrincipalsPage() {
   const [explained, setExplained] = React.useState<Principal | null>(null);
   const [hideBuiltIn, setHideBuiltIn] = React.useState(false);
   const titleId = React.useId();
-  const lists = {
-    Roles: K8s.ResourceClasses.Role.useList(),
-    ClusterRoles: K8s.ResourceClasses.ClusterRole.useList(),
-    RoleBindings: K8s.ResourceClasses.RoleBinding.useList(),
-    ClusterRoleBindings: K8s.ResourceClasses.ClusterRoleBinding.useList(),
-  };
-  const clusters = K8s.useSelectedClusters();
-  const items = (name: keyof typeof lists) => lists[name].items as unknown[] | null;
-  const [roles, clusterRoles, roleBindings, clusterRoleBindings] = [
-    items('Roles'),
-    items('ClusterRoles'),
-    items('RoleBindings'),
-    items('ClusterRoleBindings'),
-  ];
-
-  const names = Object.keys(lists) as (keyof typeof lists)[];
-  // Four fixed lists, so the hooks run in the same order every time.
-  const byList = {
-    Roles: useListState(lists.Roles),
-    ClusterRoles: useListState(lists.ClusterRoles),
-    RoleBindings: useListState(lists.RoleBindings),
-    ClusterRoleBindings: useListState(lists.ClusterRoleBindings),
-  };
-  const states = names.map(name => ({ name, ...byList[name] }));
-  const pending = [...new Set(states.flatMap(s => [...s.pending]))];
-  const failed = [...new Set(states.flatMap(s => [...s.failed]))];
-  // Show the clusters that have answered. A slow or hung one does not hold back the rest.
-  const loading =
-    pending.includes(undefined) || (pending.length > 0 && pending.length >= clusters.length);
-  const waiting = pending.join(', ');
-  const refused = failed.join(', ');
-  const unreadable = states
-    .filter(s => s.failed.size)
-    .map(s => s.name)
-    .join(', ');
-  const several = clusters.length > 1;
-  const selection = clusters.join(',');
-
-  const principals = React.useMemo(() => {
-    const notReady = new Set(waiting.split(', '));
-    const ready = <T extends { cluster?: string }>(list: unknown[] | null) =>
-      ((list ?? []) as T[]).filter(o => !o.cluster || !notReady.has(o.cluster));
-    const index = indexRoles(
-      ready<RoleObject>([...(roles ?? []), ...(clusterRoles ?? [])]).map(toIndexedRole)
-    );
-    const bindings = ready<BindingObject>([
-      ...(roleBindings ?? []),
-      ...(clusterRoleBindings ?? []),
-    ]);
-    const incomplete = new Set(refused.split(', '));
-    return listPrincipals(bindings.map(toBinding), index, {
-      clusters: selection.split(',').filter(c => c && !notReady.has(c)),
-      isListed: cluster => !(cluster ? incomplete.has(cluster) : refused || unreadable),
-    });
-  }, [
-    roles,
-    clusterRoles,
-    roleBindings,
-    clusterRoleBindings,
-    waiting,
-    refused,
-    unreadable,
-    selection,
-  ]);
+  const { index, bindings, clusters, loading, isListed, notices } = useRbacData();
+  const principals = React.useMemo(
+    () => listPrincipals(bindings, index, { clusters, isListed }),
+    [bindings, index, clusters, isListed]
+  );
 
   /** The roles of the bindings that name it; "Why?" also shows what comes through groups. */
   const ownRoles = (p: Principal) => [
@@ -226,23 +164,7 @@ export default function PrincipalsPage() {
 
   return (
     <SectionBox title={t('Principals')}>
-      {!loading && waiting && (
-        <Alert severity="info" role="status">
-          {t('Still loading {{clusters}}', { clusters: waiting })}
-        </Alert>
-      )}
-      {unreadable && (
-        <Alert severity="warning">
-          {several && refused
-            ? t('Could not list {{kinds}} in {{clusters}}, so ratings there may be too low', {
-                kinds: unreadable,
-                clusters: refused,
-              })
-            : t('Could not list {{kinds}}, so this page may be incomplete', {
-                kinds: unreadable,
-              })}
-        </Alert>
-      )}
+      {notices}
       {loading ? (
         <Loader title={t('Loading principals')} />
       ) : (

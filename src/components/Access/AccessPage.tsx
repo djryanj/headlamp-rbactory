@@ -1,0 +1,332 @@
+/*
+ * Copyright 2026 The Kubernetes Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
+import { Link, Loader, SectionBox, Table } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import {
+  Alert,
+  Autocomplete,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  TextField,
+  Typography,
+} from '@mui/material';
+import React from 'react';
+import { grantsNothing, isClusterScoped } from '../../rbac/analysis/catalogue';
+import { AccessEntry, whoCan } from '../../rbac/graph/whoCan';
+import RiskBadge from '../RiskBadge/RiskBadge';
+import { ratingLabel, ratingRank } from '../RiskBadge/riskColumn';
+import { useRiskText } from '../RiskBadge/useRiskText';
+import FindingList from '../SecurityFindings/FindingList';
+import { useRbacData } from '../useRbacData';
+
+const VERBS = ['get', 'list', 'watch', 'create', 'update', 'patch', 'delete', 'deletecollection'];
+
+interface Known {
+  group: string;
+  resource: string;
+}
+
+/** The resources that some role names, as suggestions. */
+function knownResources(roles: Iterable<{ rules?: { [key: string]: string[] | undefined }[] }>) {
+  const found = new Map<string, Known>();
+  for (const role of roles) {
+    for (const { apiGroups = [], resources = [] } of role.rules ?? []) {
+      for (const group of apiGroups) {
+        for (const resource of resources) {
+          if (group === '*' || resource.startsWith('*') || grantsNothing(resource)) continue;
+          found.set(`${resource} ${group}`, { group, resource });
+        }
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) =>
+    `${a.resource} ${a.group}`.localeCompare(`${b.resource} ${b.group}`)
+  );
+}
+
+/** Where each grant of the answer comes from (E1 to E3). */
+function AccessFindings({ entry }: { entry: AccessEntry }) {
+  const { t } = useTranslation();
+  const { scope } = useRiskText();
+  const superuser = entry.ownFindings.filter(f => f.id === 'B04');
+  const covered = entry.ownFindings.filter(f => f.id !== 'B04');
+
+  return (
+    <>
+      {!entry.rating.complete && (
+        <Alert severity="warning">
+          {t('Not everything could be read, so this rating may be too low')}
+        </Alert>
+      )}
+      {superuser.length > 0 && (
+        <FindingList
+          label={t('From the group itself, not from any role or binding')}
+          findings={superuser}
+        />
+      )}
+      {covered.length > 0 && (
+        <FindingList label={t('Because of who this covers')} findings={covered} />
+      )}
+      {entry.grants.map(({ binding, role, namespace, findings }) => (
+        <FindingList
+          key={[binding.kind, binding.namespace, binding.name].join('/')}
+          label={t('From {{kind}} {{name}}, by binding {{binding}}, {{scope}}', {
+            kind: role!.kind,
+            name: role!.name,
+            binding: binding.name,
+            scope: scope(namespace),
+          })}
+          findings={findings}
+        />
+      ))}
+    </>
+  );
+}
+
+/** Section 8 of the rules: every subject that can access a resource, and through what. */
+export default function AccessPage() {
+  const { t } = useTranslation();
+  const { scope } = useRiskText();
+  const { index, bindings, clusters, loading, isListed, notices } = useRbacData();
+  const [resource, setResource] = React.useState('');
+  const [group, setGroup] = React.useState('');
+  const [verb, setVerb] = React.useState('');
+  const [namespace, setNamespace] = React.useState('');
+  const [name, setName] = React.useState('');
+  const [explained, setExplained] = React.useState<AccessEntry | null>(null);
+  const titleId = React.useId();
+
+  const known = React.useMemo(() => knownResources(index.values() as any), [index]);
+  const asked = resource.trim();
+  const inGroup = group.trim();
+  const clusterScoped = isClusterScoped(inGroup, asked);
+  const otherGroups = known
+    .filter(k => k.resource === asked && k.group && k.group !== inGroup)
+    .map(k => k.group);
+  const inNamespace = clusterScoped ? '' : namespace.trim();
+  const named = name.trim();
+
+  const answer = React.useMemo(
+    () =>
+      asked
+        ? whoCan(
+            bindings,
+            index,
+            {
+              group: inGroup,
+              resource: asked,
+              verb: verb || undefined,
+              namespace: inNamespace || undefined,
+              name: named || undefined,
+            },
+            { clusters, isListed }
+          )
+        : null,
+    [bindings, index, clusters, isListed, asked, inGroup, verb, inNamespace, named]
+  );
+
+  const verbText = (v: string) => (v === '*' ? t('any verb (*)') : v);
+  const severalClusters = new Set(answer?.entries.map(e => e.cluster)).size > 1;
+  const scopesOf = (e: AccessEntry) =>
+    [...new Set(e.grants.length ? e.grants.map(g => scope(g.namespace)) : [scope(undefined)])].join(
+      ', '
+    );
+
+  const columns = [
+    { header: t('Kind'), gridTemplate: 'min-content', accessorFn: (e: AccessEntry) => e.kind },
+    { header: t('Name'), gridTemplate: 1.5, accessorFn: (e: AccessEntry) => e.name },
+    {
+      header: t('Namespace'),
+      gridTemplate: 'min-content',
+      accessorFn: (e: AccessEntry) => e.namespace ?? '',
+    },
+    ...(severalClusters
+      ? [{ header: t('Cluster'), accessorFn: (e: AccessEntry) => e.cluster ?? '' }]
+      : []),
+    {
+      header: t('Verbs'),
+      accessorFn: (e: AccessEntry) => e.verbs.map(verbText).join(', '),
+    },
+    {
+      header: t('Granted by'),
+      gridTemplate: 2,
+      accessorFn: (e: AccessEntry) =>
+        e.grants.map(g => `${g.binding.name} ${g.role!.name}`).join(' '),
+      Cell: ({ row }: { row: { original: AccessEntry } }) => (
+        <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+          {!row.original.grants.length && t('The group itself')}
+          {row.original.grants.map(({ binding, role, names }) => (
+            <Box key={`${binding.namespace}/${binding.name}`}>
+              <Link
+                routeName={binding.kind === 'RoleBinding' ? 'roleBinding' : 'clusterRoleBinding'}
+                params={{ name: binding.name, namespace: binding.namespace }}
+                activeCluster={binding.cluster}
+              >
+                {binding.namespace ? `${binding.namespace}/${binding.name}` : binding.name}
+              </Link>
+              {' → '}
+              <Link
+                routeName={role!.kind === 'Role' ? 'role' : 'clusterrole'}
+                params={{ name: role!.name, namespace: role!.namespace }}
+                activeCluster={role!.cluster}
+              >
+                {role!.namespace ? `${role!.namespace}/${role!.name}` : role!.name}
+              </Link>
+              {names && (
+                <Typography variant="body2">
+                  {t('Only for {{names}}', { names: names.join(', ') })}
+                </Typography>
+              )}
+            </Box>
+          ))}
+        </Box>
+      ),
+    },
+    { header: t('Scope'), accessorFn: scopesOf },
+    {
+      header: t('Origin'),
+      gridTemplate: 'min-content',
+      filterVariant: 'multi-select' as const,
+      accessorFn: (e: AccessEntry) => (e.builtIn ? t('Built-in') : t('Custom')),
+    },
+    {
+      header: t('Risk'),
+      gridTemplate: 'max-content',
+      accessorFn: (e: AccessEntry) => ratingLabel(e.rating),
+      sortingFn: (a: { original: AccessEntry }, b: { original: AccessEntry }) =>
+        ratingRank(a.original.rating) - ratingRank(b.original.rating),
+      Cell: ({ row }: { row: { original: AccessEntry } }) => (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <RiskBadge rating={row.original.rating} scope={scopesOf(row.original)} />
+          <Button
+            size="small"
+            aria-label={t('Why is {{name}} rated this way', { name: row.original.name })}
+            onClick={() => setExplained(row.original)}
+          >
+            {t('Why?')}
+          </Button>
+        </Box>
+      ),
+    },
+  ];
+
+  const field = { size: 'small' as const, sx: { minWidth: '14em' } };
+
+  return (
+    <SectionBox title={t('Who can access')}>
+      {notices}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, my: 2, alignItems: 'flex-start' }}>
+        <Autocomplete
+          freeSolo
+          options={known}
+          inputValue={resource}
+          onInputChange={(_, value) => setResource(value)}
+          onChange={(_, option) => {
+            if (option && typeof option !== 'string') setGroup(option.group);
+          }}
+          getOptionLabel={o => (typeof o === 'string' ? o : o.resource)}
+          renderOption={(props, o) => (
+            <li {...props} key={`${o.resource} ${o.group}`}>
+              {o.group ? `${o.resource} (${o.group})` : o.resource}
+            </li>
+          )}
+          renderInput={params => <TextField {...params} {...field} label={t('Resource')} />}
+        />
+        <TextField
+          {...field}
+          label={t('API group')}
+          value={group}
+          onChange={e => setGroup(e.target.value)}
+          helperText={
+            otherGroups.length
+              ? t('Also named in the API group {{groups}}', { groups: otherGroups.join(', ') })
+              : t('Empty means the core group')
+          }
+        />
+        <TextField
+          {...field}
+          select
+          label={t('Verb')}
+          value={verb}
+          onChange={e => setVerb(e.target.value)}
+        >
+          <MenuItem value="">{t('Any')}</MenuItem>
+          {VERBS.map(v => (
+            <MenuItem key={v} value={v}>
+              {v}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          {...field}
+          label={t('Namespace')}
+          value={clusterScoped ? '' : namespace}
+          disabled={clusterScoped}
+          onChange={e => setNamespace(e.target.value)}
+          helperText={clusterScoped ? t('This resource is not namespaced') : t('Empty means all')}
+        />
+        <TextField
+          {...field}
+          label={t('Object name')}
+          value={name}
+          onChange={e => setName(e.target.value)}
+        />
+      </Box>
+      {!!answer?.unresolved.length && (
+        <Alert severity="warning">
+          {t(
+            'Some bindings refer to roles that could not be read, so this answer may be incomplete ({{bindings}})',
+            {
+              bindings: answer.unresolved
+                .map(b => (b.namespace ? `${b.namespace}/${b.name}` : b.name))
+                .join(', '),
+            }
+          )}
+        </Alert>
+      )}
+      {loading ? (
+        <Loader title={t('Loading roles and bindings')} />
+      ) : answer ? (
+        <Table columns={columns} data={answer.entries} />
+      ) : (
+        <Typography variant="body2">{t('Enter a resource to see who can access it')}</Typography>
+      )}
+      {explained && (
+        <Dialog
+          open
+          onClose={() => setExplained(null)}
+          maxWidth="md"
+          fullWidth
+          aria-labelledby={titleId}
+        >
+          <DialogTitle id={titleId}>{[explained.kind, explained.name].join(' ')}</DialogTitle>
+          <DialogContent>
+            <AccessFindings entry={explained} />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setExplained(null)}>{t('Close')}</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </SectionBox>
+  );
+}

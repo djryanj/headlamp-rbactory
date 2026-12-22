@@ -172,10 +172,13 @@ const CLUSTER_SCOPED: Record<string, string> = {
   [AUTHN]: 'tokenreviews selfsubjectreviews uids userextras users groups nodes',
 };
 
+/** S5. */
+export const isClusterScoped = (group: string, resource: string): boolean =>
+  !!CLUSTER_SCOPED[group]?.split(' ').includes(resource.split('/')[0]);
+
 /** S2: what of a resource still takes effect through a RoleBinding. */
 export function effectiveInNamespace(group: string, resource: string, verb: string): boolean {
-  const [base] = resource.split('/');
-  if (!CLUSTER_SCOPED[group]?.split(' ').includes(base)) return true;
+  if (!isClusterScoped(group, resource)) return true;
   if (group === '' && /^namespaces(\/(status|finalize))?$/.test(resource)) {
     return ['get', 'update', 'patch', 'delete'].includes(verb);
   }

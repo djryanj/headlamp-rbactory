@@ -251,3 +251,11 @@ The reviewer found no severe regression, but: several `verify-rules.mjs` checks 
 **What it does not check:** levels; R15; that a reported R17, R21 or R22 is founded (only samples are tried); whether a permitted request has the consequence the rules describe.
 
 `esbuild` is used to load the engine. It is a listed development dependency, so an upgrade of the plugin library cannot remove it; the range matches the version `vite` already brought in, so nothing new is installed. It is not part of the plugin bundle.
+
+## Who can access a resource (F7)
+
+- Rules section 8 was one paragraph; it now has W1 to W7. Two choices a reviewer may want to change: group members are not listed again under their own names (a group's row stands for them), and the level rates the access to the resource asked about, not the whole role, so R01 never appears here.
+- Deviation from the original: the original asks the backend about one existing object. This asks about a resource, optionally narrowed by verb, namespace and name, from the RBAC lists in the browser.
+- The list loading and its notices moved from the Principals page into `useRbacData`. This found a case where a list failure that could not be tied to a cluster left ratings unmarked; fixed.
+- `hack/compare-rules.mjs` now also checks, for every request it asks, that `whoCan` lists the user exactly when the server permits it. Seeds 1 to 3, 600 roles each: no disagreements. Three faults put into `whoCan` on purpose were each caught.
+- Removed `AccessGrant` and `ResourceRef` from `types.ts`: carried over from the original and unused.

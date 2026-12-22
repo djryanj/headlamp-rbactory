@@ -73,7 +73,7 @@ export interface Principal extends Subject {
 const SA_USER = /^system:serviceaccount:([^:]+):([^:]+)$/;
 
 /** P3: who a binding's subject is, or null when it matches nobody. */
-function identify(subject: Subject, binding: PrincipalBinding): Subject | null {
+export function identify(subject: Subject, binding: PrincipalBinding): Subject | null {
   const { kind, name } = subject;
   if (kind === 'ServiceAccount') {
     const namespace = subject.namespace || binding.namespace;
@@ -100,7 +100,7 @@ const scopeOf = (b: PrincipalBinding): Scope =>
   b.kind === 'ClusterRoleBinding' ? 'cluster' : 'namespace';
 
 /** One finding per ID, keeping the highest. */
-function strongest(findings: Finding[]): Finding[] {
+export function strongest(findings: Finding[]): Finding[] {
   const byId = new Map<string, Finding>();
   for (const f of sortFindings(findings)) if (!byId.has(f.id)) byId.set(f.id, f);
   return [...byId.values()];

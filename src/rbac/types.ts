@@ -44,20 +44,6 @@ export interface BindingLike {
   subjects?: Subject[];
 }
 
-/** The Kubernetes object someone's access is being asked about. */
-export interface ResourceRef {
-  kind: string;
-  name: string;
-  namespace?: string;
-}
-
-/** What one principal may do to a resource. Ported from FE services/api.ts. */
-export interface AccessGrant {
-  principal: Subject;
-  scope: string;
-  verbs: string[];
-}
-
 /** Unified risk level, highest first. Ported from FE types/security.types.ts. */
 export type SecurityLevel =
   | 'critical-destructive' // Immediate, irreversible damage (delete, *, ...)

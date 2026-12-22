@@ -148,7 +148,19 @@ B05 is withdrawn: it could not change a rating. There is no finding for the name
 
 ## 8. Who can access a resource
 
-For a given resource, list every subject for which some applicable binding matches under sections 2 and 3, with the verbs, scope and the binding and role that grant them. Findings use the levels in sections 5 and 6. There are no thresholds on the number of subjects. If any binding or role cannot be read, say that the list may be incomplete.
+The question is a resource: its API group and name (a subresource is written `pods/exec`), and optionally a verb, a namespace and an object name. Non-resource URLs cannot be asked about.
+
+| ID | Rule |
+|---|---|
+| W1 | A rule counts when it matches the API group and resource asked about (M2, M3), and the verb if one is given (M1). |
+| W2 | A ClusterRoleBinding always applies. A RoleBinding applies to a namespaced resource, in its own namespace only; on a cluster-scoped resource it applies only as far as S2 says. A namespace given in the question restricts a namespaced resource to what applies there, and is ignored for a cluster-scoped one. A RoleBinding reaches the Namespace object of its own namespace, so its rules are checked against that name. |
+| W3 | With an object name, a rule with `resourceNames` counts only if it lists that name, and never for `create` or `deletecollection` on a top-level resource (M4). Without one, such rules count, and the answer says which names they are limited to. |
+| W4 | Listed are the subjects that the applying bindings name (identified as in P3), and `system:masters`, which has every verb. A group's row stands for its members: a subject's row shows only what bindings that name it give. |
+| W5 | Each answer shows the verbs, and for each grant the binding, the role, the scope and the PolicyRules. |
+| W6 | Findings are those of sections 5 and 6 for the part of each PolicyRule that concerns the resource asked about, so the level rates **this access**, not the role. R01 and R15 describe how a whole rule is written; R01 is therefore never reported here. B01 to B03 are significant by this access too. Combinations (5.5) are not evaluated. |
+| W7 | If a list could not be read, or an applying binding refers to a role that is not available, say that the answer may be incomplete, and name those bindings. |
+
+There are no thresholds on the number of subjects.
 
 ## 9. What every result must show
 
