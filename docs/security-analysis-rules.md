@@ -22,7 +22,7 @@ All rules below are evaluated the way the Kubernetes RBAC authorizer evaluates t
 | M6 | Permissions are additive. There are no deny rules, so nothing elsewhere reduces what a rule grants. |
 | M7 | For an aggregated ClusterRole, the `rules` field as stored in the cluster is analysed. |
 
-In the tables below, `userextras/*` means any subresource of `userextras`, and a verb written `name:*` means any verb with that prefix. They describe what the document matches; RBAC itself has no such wildcards.
+In the tables below, `userextras/*` means any subresource of `userextras`, `<mode>` is one of `user-info`, `serviceaccount`, `arbitrary-node` and `associated-node`, and `<verb>` is a definite verb. They describe what the document matches; RBAC itself has no such wildcards, so a verb such as `impersonate:*` grants nothing, as does an impersonation mode on a resource it does not check.
 
 ## 3. Scope: where a permission applies
 
@@ -65,14 +65,15 @@ The rating of a role, binding or principal is the highest level among its findin
 
 | ID | Finding | API group, resources | Verbs | Level | Named | Why, and source |
 |---|---|---|---|---|---|---|
-| R04 | Read Secrets | core `secrets` | `get`, `list`, `watch`, `update`, `patch`, `deletecollection` | `critical-sensitive` | same | `list` and `watch` reveal contents as `get` does ([guidance][g-secrets]). `update`, `patch` and `deletecollection` answer with the Secrets themselves |
+| R04 | Read Secrets | core `secrets` | `get`, `list`, `watch`, `update`, `patch`, `deletecollection` | `critical-sensitive` | same | `list` and `watch` reveal contents as `get` does ([guidance][g-secrets]). `update`, `patch` and deleting a collection answer with the Secrets themselves; deleting one Secret does not |
 | R05 | Issue ServiceAccount tokens | core `serviceaccounts/token` | `create` | `critical-sensitive` | same | A credential for an existing ServiceAccount ([guidance][g-token]) |
 
 ### 5.3 Escalation paths
 
 | ID | Finding | API group, resources | Verbs | Level | Named | Why, and source |
 |---|---|---|---|---|---|---|
-| R06 | Run workloads | core `pods`, `replicationcontrollers`; `apps` `deployments`, `statefulsets`, `daemonsets`, `replicasets`; `batch` `jobs`, `cronjobs` | `create`, `update`, `patch` | `high` | same | A new pod can mount the namespace's Secrets and run as any of its ServiceAccounts ([guidance][g-workload]). Changing one named workload can do the same |
+| R06 | Run workloads | core `pods`, `replicationcontrollers`; `apps` `deployments`, `statefulsets`, `daemonsets`, `replicasets`; `batch` `cronjobs` | `create`, `update`, `patch` | `high` | same | A new pod can mount the namespace's Secrets and run as any of its ServiceAccounts ([guidance][g-workload]). Changing a named workload's template can do the same; changing a running pod's image runs code as that pod |
+| R06 | Run workloads | `batch` `jobs` | `create` | `high` | same | As above. A Job's pod template cannot be changed afterwards, so `update` and `patch` are ordinary changes (R21) |
 | R07 | Enter running pods | core `pods/exec`, `pods/attach` | `get`, `create` | `high` | medium | Run commands with the pod's identity and data. Before Kubernetes 1.35, `get` is enough |
 | R07 | Enter running pods | core `pods/ephemeralcontainers` | `update`, `patch` | `high` | medium | Add a container to a running pod |
 | R08 | Impersonate other identities | core `serviceaccounts`; `authentication.k8s.io` `uids`, `userextras/*` | `impersonate` | `high` | same | Gain another identity's rights ([guidance][g-imp]) |
@@ -85,8 +86,8 @@ The rating of a role, binding or principal is the highest level among its findin
 | R27 | Redirect an API group | `apiregistration.k8s.io` `apiservices` | `create`, `update`, `patch` | `high` | same | Sends requests for an API group, and what is in them, to a chosen service ([docs][aggregation]) |
 | R15 | Wildcard grant | any group, `*` resources; or any resource, `*` verbs | | `high` | medium | Also grants whatever is added later ([docs][rbac-wild]) |
 | R25 | Sign certificate requests | `certificates.k8s.io` `signers` | `approve` | `high` | same | The other half; names may select a whole domain |
-| R26 | Constrained impersonation: identity | `authentication.k8s.io` `users`, `groups`, `serviceaccounts`, `uids`, `userextras/*`, `nodes` | `impersonate:*` | `high` | same | Act as another identity, for the actions that R28 allows ([docs][impersonation]) |
-| R28 | Constrained impersonation: actions | any resource | `impersonate-on:*`, written out; a `*` verb is left to R15 | `medium` | same | Which actions may be done while impersonating. Takes effect only with R26 ([docs][impersonation]) |
+| R26 | Constrained impersonation: identity | `authentication.k8s.io` `users`, `groups`, `uids`, `userextras/*` with `impersonate:user-info`; `serviceaccounts` with `impersonate:serviceaccount`; `nodes` with `impersonate:arbitrary-node` or `impersonate:associated-node` | as listed | `high` | same | Act as another identity, for the actions that R28 allows ([docs][impersonation]) |
+| R28 | Constrained impersonation: actions | any resource | `impersonate-on:<mode>:<verb>`, written out; a `*` verb is left to R15 | `medium` | same | Which actions may be done while impersonating. Takes effect only with R26 ([docs][impersonation]) |
 
 ### 5.4 Change, removal and reading
 
@@ -110,11 +111,11 @@ Evaluated over all the rules that apply to the same scope, whether they come fro
 
 | ID | Finding | Needs all of | Level | Why |
 |---|---|---|---|---|
-| C1 | Grant any role to anyone | `bind` on `clusterroles` with `create` on `rolebindings` or `clusterrolebindings`, or with `update` or `patch` on `clusterrolebindings` (all names, or `cluster-admin`) | `critical-destructive` | Can bind `cluster-admin`, or add subjects to the binding that already grants it. `roleRef` cannot be changed, so editing RoleBindings is not enough ([docs][rbac]) |
+| C1 | Grant any role to anyone | `bind` on `clusterroles` (all names, or names including `cluster-admin`) with `create` on `rolebindings` or `clusterrolebindings`, or with `update` or `patch` on `clusterrolebindings` (all names, or `cluster-admin`) | `critical-destructive` | Can bind `cluster-admin`, or add subjects to the binding that already grants it. `roleRef` cannot be changed, so editing RoleBindings is not enough ([docs][rbac]). A `bind` limited to other roles is reported by R09 alone |
 | C2 | Write any permission into a role | `escalate` with `update` or `patch`, both on `roles` or both on `clusterroles`, able to name the same object | `critical-destructive` | Changes a role that is already bound, with no limit |
 | C3 | Mint client certificates | `create` on `certificatesigningrequests`, R12, and R25 for the signer `kubernetes.io/kube-apiserver-client` (no names, that name, or `kubernetes.io/*`) | `critical-destructive` | A certificate for almost any user or group; admission refuses `system:masters` ([guidance][g-csr]) |
 
-A combination limited by `resourceNames` on its `bind` or `escalate` part is reported at `high`, except `bind` naming `cluster-admin`. Where R01 applies, combinations are not repeated.
+C2 limited by `resourceNames` on its `escalate` part is reported at `high`. Where R01 applies, combinations are not repeated.
 
 ## 6. Binding rules
 
