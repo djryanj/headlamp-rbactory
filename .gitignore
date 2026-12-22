@@ -1,0 +1,16 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tgz
+
+# Local-only notes and drafts (never commit): upstream issue drafts, screenshots in progress
+.local/
+
+# Tool caches
+.eslintcache
+*.tsbuildinfo
+storybook-static/
+
+# Editor
+.idea/
