@@ -250,4 +250,4 @@ The reviewer found no severe regression, but: several `verify-rules.mjs` checks 
 
 **What it does not check:** levels; R15; that a reported R17, R21 or R22 is founded (only samples are tried); whether a permitted request has the consequence the rules describe.
 
-`esbuild` is used to load the engine; it arrives with `vite`, which the plugin library depends on, and the lockfile pins it. No dependency was added.
+`esbuild` is used to load the engine. It is a listed development dependency, so an upgrade of the plugin library cannot remove it; the range matches the version `vite` already brought in, so nothing new is installed. It is not part of the plugin bundle.

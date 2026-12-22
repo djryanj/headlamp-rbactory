@@ -29,7 +29,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { build } from 'esbuild'; // Comes with vite.
+import { build } from 'esbuild';
 
 const [config, count = '600', seedArg = '1'] = process.argv.slice(2);
 if (!config) throw new Error('usage: node hack/compare-rules.mjs <kubeconfig> [roles] [seed]');
