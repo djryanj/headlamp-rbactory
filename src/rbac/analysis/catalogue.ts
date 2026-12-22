@@ -68,7 +68,7 @@ const DELETE = 'delete deletecollection';
 
 /** The rows of section 5 that name what they match. The others are logic in analyze.ts. */
 export const ROWS: Row[] = [
-  row('R02', 'critical-destructive', on('', 'nodes/proxy', '*')),
+  row('R02', 'critical-destructive', on('', 'nodes/proxy', `${READ} ${WRITE} delete`)),
   row(
     'R03',
     'critical-destructive',

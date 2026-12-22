@@ -466,3 +466,14 @@ describe('a "*" verb includes the special verbs', () => {
     expect(analyzeRules([rule(group, resource, '*')], 'cluster').map(f => f.id)).toContain(id);
   });
 });
+
+describe('R02 needs a verb that a proxied request can have', () => {
+  it.each(['get', 'create', 'delete', '*'])('reports %s', verb => {
+    expect(analyzeRules([core('nodes/proxy', verb)], 'cluster').map(f => f.id)).toContain('R02');
+  });
+
+  it.each(['impersonate:arbitrary-node', 'bind', 'deletecollection'])('not %s', verb => {
+    const rules = [rule('*', '*', verb)];
+    expect(analyzeRules(rules, 'cluster').map(f => f.id)).not.toContain('R02');
+  });
+});

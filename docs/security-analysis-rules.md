@@ -8,6 +8,8 @@ It reads Roles, ClusterRoles, RoleBindings and ClusterRoleBindings and reports w
 
 It is **not** an authorization decision. It does not see other authorizers (Node, webhook), admission control (including Pod Security admission), aggregated API servers' own checks, or network policy. A finding says that RBAC permits something, not that the cluster would let it happen. No finding does not mean safe.
 
+`npm run check:rules` checks claims made here, and what the implementation reports, against a real API server.
+
 ## 2. How a rule matches
 
 All rules below are evaluated the way the Kubernetes RBAC authorizer evaluates them ([source][eval]). A rule in this document **matches** a PolicyRule when the PolicyRule would authorize at least one request that the document rule describes.
@@ -58,7 +60,7 @@ The rating of a role, binding or principal is the highest level among its findin
 | ID | Finding | API group, resources | Verbs | Level | Named | Why, and source |
 |---|---|---|---|---|---|---|
 | R01 | Full control | `*` group, `*` resources | `*` | `critical-destructive` | not R01 | Every current and future permission ([docs][rbac-wild]). Limited by `resourceNames`, it is rated by the other rows |
-| R02 | Kubelet API access | core `nodes/proxy` | any, including `get` | `critical-destructive` | same | Command execution in every pod on the node, bypassing audit and admission ([guidance][g-nodeproxy]) |
+| R02 | Kubelet API access | core `nodes/proxy` | `get`, `list`, `watch`, `create`, `update`, `patch`, `delete`: what a request through the proxy can be; `get` is enough | `critical-destructive` | same | Command execution in every pod on the node, bypassing audit and admission ([guidance][g-nodeproxy]) |
 | R03 | Impersonate users or groups | core `users`, `groups` | `impersonate` | `critical-destructive` | `high`; `same` if the names include `system:masters` | Act as anyone, including `system:masters` ([guidance][g-imp]) |
 
 ### 5.2 Credentials and secret data
