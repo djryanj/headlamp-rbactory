@@ -169,6 +169,11 @@ try {
       roleRef: { apiGroup: RBAC, kind: 'ClusterRole', name: role },
       subjects: [{ apiGroup: RBAC, kind: 'User', name }],
     });
+  u = grant([rule('', 'namespaces', 'watch')], true);
+  const watched = `--raw=/api/v1/watch/namespaces/${NS}?timeoutSeconds=1`;
+  check('S2 watch own Namespace, by the older path', as(u, 'get', watched).ok, true);
+  const otherNs = '--raw=/api/v1/watch/namespaces/default?timeoutSeconds=1';
+  check('S2 and no other Namespace', forbidden(as(u, 'get', otherNs)), true);
   u = grant([rule(RBAC, 'clusterroles', 'bind'), rule(RBAC, 'rolebindings', 'create')], true);
   check('S2 control: no Secrets before binding', as(u, 'get', 'secrets', '-n', NS).ok, false);
   check(
@@ -182,6 +187,13 @@ try {
     'B04 system:masters needs no binding',
     can('nobody', resource('delete', 'nodes'), ['system:masters']),
     true
+  );
+
+  // R03: only the group is special.
+  check(
+    'R03 a user named system:masters has no rights',
+    can('system:masters', resource('delete', 'nodes'), ['system:authenticated']),
+    false
   );
 
   // Section 5: what a permission really gives.
@@ -247,6 +259,19 @@ try {
     true
   );
   check('C1 nor join the existing one', forbidden(patch(u, addMe(u))), true);
+
+  // D7: the binding named cluster-admin is not the only one that grants it.
+  const second = `${PREFIX}second-admin`;
+  apply({
+    apiVersion: `${RBAC}/v1`,
+    kind: 'ClusterRoleBinding',
+    metadata: { name: second },
+    roleRef: { apiGroup: RBAC, kind: 'ClusterRole', name: 'cluster-admin' },
+    subjects: [{ apiGroup: RBAC, kind: 'User', name: `${PREFIX}someone` }],
+  });
+  u = grant([bind(['cluster-admin']), rule(RBAC, 'clusterrolebindings', 'get patch', [second])]);
+  const joinSecond = addMe(u).map(a => (a === 'cluster-admin' ? second : a));
+  check('C1 bind and patch joins another cluster-admin binding', patch(u, joinSecond).ok, true);
 
   const other = grant([rule('', 'pods', 'get')], true);
   u = grant([bind(), rule(RBAC, 'rolebindings', 'get patch update')]);

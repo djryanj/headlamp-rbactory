@@ -16,15 +16,18 @@
 
 // Compares the analysis with a real authorizer. It generates random roles, asks the API server
 // which requests each one permits, and checks both directions:
-//   - missed: a permitted request whose rule (docs/security-analysis-rules.md) is not reported;
+//   - missed: a permitted request whose rule (docs/security-analysis-rules.md) is not reported, or
+//     is reported without covering that resource and verb;
 //   - unfounded: a reported rule for which no request is permitted.
-// It also checks "who can" (section 8): the role's user is listed for a request exactly when the
-// server permits it.
+// Each case is a user, group or ServiceAccount with one or two bindings, and the findings checked
+// are those of its principal (section 7). It also checks "who can" (section 8): that the subject
+// is listed exactly when the server permits a request, with those verbs and their rules.
+// Levels are not compared.
 // REQUESTS below restates the rules as requests. It is written from the document, not from
-// src/rbac/analysis/catalogue.ts, so that the two can disagree. Levels are not compared.
+// src/rbac/analysis/catalogue.ts, so that the two can disagree.
 //
 // It creates RBAC objects, so it only runs against a kind cluster made for it:
-//   node hack/compare-rules.mjs <kubeconfig> [number of roles] [seed]
+//   node hack/compare-rules.mjs <kubeconfig> [number of cases] [seed]
 
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -33,8 +36,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-const [config, count = '600', seedArg = '1'] = process.argv.slice(2);
-if (!config) throw new Error('usage: node hack/compare-rules.mjs <kubeconfig> [roles] [seed]');
+const [config, count = '200', seedArg = '1'] = process.argv.slice(2);
+if (!config) throw new Error('usage: node hack/compare-rules.mjs <kubeconfig> [cases] [seed]');
 
 const kubectl = (args, input) =>
   execFileSync('kubectl', ['--kubeconfig', config, ...args], {
@@ -48,7 +51,7 @@ if (!context.startsWith('kind-')) throw new Error(`refusing to write to context 
 const out = mkdtempSync(join(tmpdir(), 'compare-rules-'));
 await build({
   stdin: {
-    contents: ['analysis/analyze', 'graph/whoCan', 'graph/roleRef']
+    contents: ['graph/principals', 'graph/whoCan', 'graph/roleRef']
       .map(module => `export * from './src/rbac/${module}';`)
       .join(''),
     resolveDir: '.',
@@ -58,7 +61,7 @@ await build({
   format: 'esm',
   logLevel: 'warning',
 });
-const { analyzeRules, indexRoles, whoCan } = await import(
+const { listPrincipals, indexRoles, whoCan } = await import(
   pathToFileURL(join(out, 'analyze.mjs')).href
 );
 rmSync(out, { recursive: true });
@@ -251,29 +254,80 @@ const combination = () => {
   ])();
 };
 
-const cases = Array.from({ length: Number(count) }, (_, i) => ({
-  name: `${LABEL}-${Date.now()}-${i}`,
-  namespaced: random() < 0.35,
-  rules: random() < 0.15 ? combination() : Array.from(some(words('a b c'), 3), randomRule),
-}));
-// A RoleBinding may only refer to a ClusterRole, whose URL rules it cannot grant.
+/**
+ * A subject with its roles and bindings. Half the cases spread the rules over two roles, and half
+ * of those bound by a RoleBinding use Roles, which cannot hold URL rules.
+ */
+function makeCase(i) {
+  const name = `${LABEL}-${Date.now()}-${i}`;
+  const namespaced = random() < 0.35;
+  const rules = random() < 0.15 ? combination() : Array.from(some(words('a b c'), 3), randomRule);
+  const kind = pick(['User', 'User', 'Group', 'ServiceAccount']);
+  const subject = { kind, name, ...(kind === 'ServiceAccount' && { namespace: NS }) };
+  // What a SubjectAccessReview must say to be this subject.
+  const who = {
+    User: { user: name },
+    Group: { user: `${name}-member`, groups: [name] },
+    ServiceAccount: { user: `system:serviceaccount:${NS}:${name}` },
+  }[kind];
+  const half = Math.ceil(rules.length / 2);
+  const parts =
+    rules.length > 1 && random() < 0.5 ? [rules.slice(0, half), rules.slice(half)] : [rules];
+  const roles = parts.map((part, n) => ({
+    kind:
+      namespaced && random() < 0.5 && !part.some(r => r.nonResourceURLs) ? 'Role' : 'ClusterRole',
+    name: `${name}-${n}`,
+    ...(namespaced && { namespace: NS }),
+    rules: part,
+  }));
+  const bindings = roles.map(role => ({
+    kind: namespaced ? 'RoleBinding' : 'ClusterRoleBinding',
+    name: role.name,
+    ...(namespaced && { namespace: NS }),
+    roleRef: { kind: role.kind, name: role.name },
+    subjects: [subject],
+  }));
+  return { name, namespaced, rules, subject, who, roles, bindings };
+}
+const cases = Array.from({ length: Number(count) }, (_, i) => makeCase(i));
 
 const server = kubectl(['version', '-o', 'json']);
-const objects = cases.flatMap(({ name, namespaced, rules }) => [
-  {
+const metadata = ({ name, namespace }) => ({
+  name,
+  labels: { [LABEL]: 'true' },
+  ...(namespace && { namespace }),
+});
+const objects = cases.flatMap(({ roles, bindings }) => [
+  ...roles.map(role => ({
     apiVersion: `${RBAC}/v1`,
-    kind: 'ClusterRole',
-    metadata: { name, labels: { [LABEL]: 'true' } },
-    rules,
-  },
-  {
+    kind: role.kind,
+    metadata: metadata(role.kind === 'Role' ? role : { name: role.name }),
+    rules: role.rules,
+  })),
+  ...bindings.map(b => ({
     apiVersion: `${RBAC}/v1`,
-    kind: namespaced ? 'RoleBinding' : 'ClusterRoleBinding',
-    metadata: { name, labels: { [LABEL]: 'true' }, ...(namespaced && { namespace: NS }) },
-    roleRef: { apiGroup: RBAC, kind: 'ClusterRole', name },
-    subjects: [{ apiGroup: RBAC, kind: 'User', name }],
-  },
+    kind: b.kind,
+    metadata: metadata(b),
+    roleRef: { apiGroup: RBAC, ...b.roleRef },
+    subjects: b.subjects.map(sub =>
+      sub.kind === 'ServiceAccount' ? sub : { apiGroup: RBAC, ...sub }
+    ),
+  })),
 ]);
+
+/** Whether a finding's permission, a resource or "*" with its verbs, covers this request. */
+const covers = (findings, id, resource, verb) =>
+  findings.some(
+    f =>
+      f.id === id &&
+      Object.entries(f.permissions).some(
+        ([key, verbs]) =>
+          (key === '*' ||
+            key === resource ||
+            (key.startsWith('*/') && resource.endsWith(key.slice(1)))) &&
+          (verbs.includes('*') || verbs.includes(verb))
+      )
+  );
 
 let proxy;
 const problems = [];
@@ -293,18 +347,38 @@ try {
   });
   const url = `http://127.0.0.1:${port}/apis/${AUTHZ}/v1/subjectaccessreviews`;
 
+  // The server throttles a client that asks too much at once.
+  let free = 32;
+  const waiting = [];
   const allowed = async spec => {
     asked++;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ apiVersion: `${AUTHZ}/v1`, kind: 'SubjectAccessReview', spec }),
-    });
-    if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-    return (await response.json()).status.allowed;
+    if (free) free--;
+    else await new Promise(next => waiting.push(next));
+    try {
+      for (let attempt = 1; ; attempt++) {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            apiVersion: `${AUTHZ}/v1`,
+            kind: 'SubjectAccessReview',
+            spec,
+          }),
+        });
+        if (response.ok) return (await response.json()).status.allowed;
+        if (response.status !== 429 || attempt === 10) {
+          throw new Error(`${response.status} ${await response.text()}`);
+        }
+        await new Promise(done => setTimeout(done, 200 * attempt));
+      }
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
   };
 
-  for (const { name: user, namespaced, rules } of cases) {
+  for (const { namespaced, rules, subject, who, roles, bindings } of cases) {
     const cache = new Map();
     const named = [...new Set(rules.flatMap(r => r.resourceNames ?? []))];
 
@@ -316,7 +390,7 @@ try {
         const ownNamespace =
           group === '' &&
           base === 'namespaces' &&
-          ['get', 'update', 'patch', 'delete'].includes(verb);
+          ['get', 'watch', 'update', 'patch', 'delete'].includes(verb);
         // S2: what namespace the server puts on such a request.
         const inNamespace =
           !clusterScoped.has(`${group}/${base}`) ||
@@ -324,7 +398,7 @@ try {
         cache.set(
           key,
           allowed({
-            user,
+            ...who,
             resourceAttributes: {
               group,
               resource: base,
@@ -376,10 +450,13 @@ try {
       }
     }
     const permitted = new Map();
+    /** Each permitted request of a rule, to be found among that rule's permissions. */
+    const requests = [];
     await Promise.all(
       [...REQUESTS, ...own].map(async r => {
         if (await any(r.group, r.resource, r.verb)) {
           permitted.set(r.id, `${r.verb} ${r.group}/${r.resource}`);
+          requests.push(r);
         }
       })
     );
@@ -387,7 +464,7 @@ try {
       const written = rules.flatMap(r => r.nonResourceURLs ?? []).map(u => u.replace('*', 'x'));
       for (const path of new Set([...URLS, ...written.filter(u => u.startsWith('/'))])) {
         for (const verb of ['get', 'post']) {
-          const yes = await allowed({ user, nonResourceAttributes: { path, verb } });
+          const yes = await allowed({ ...who, nonResourceAttributes: { path, verb } });
           if (yes) permitted.set('R24', `${verb} ${path}`);
         }
       }
@@ -403,7 +480,8 @@ try {
       (await anyOf([
         ...rb('rolebindings', ['create'], [undefined]),
         ...rb('clusterrolebindings', ['create'], [undefined]),
-        ...rb('clusterrolebindings', ['update', 'patch'], ['cluster-admin']),
+        // D7: a binding of any name may be one that grants cluster-admin.
+        ...rb('clusterrolebindings', ['update', 'patch']),
       ]));
     if (c1) permitted.set('C1', 'bind cluster-admin and write a binding');
     for (const kind of ['roles', 'clusterroles']) {
@@ -424,61 +502,151 @@ try {
       (await any(CERTS, 'signers', 'approve', CLIENT_SIGNER));
     if (c3) permitted.set('C3', 'create, approve and sign a client certificate');
 
-    // Section 8: every request above, without a name and with each name the role could care about.
-    const index = indexRoles([{ kind: 'ClusterRole', name: user, rules }]);
-    const binding = {
-      kind: namespaced ? 'RoleBinding' : 'ClusterRoleBinding',
-      name: user,
-      ...(namespaced && { namespace: NS }),
-      roleRef: { kind: 'ClusterRole', name: user },
-      subjects: [{ kind: 'User', name: user }],
-    };
-    const lists = query =>
-      whoCan([binding], index, query).entries.some(entry => entry.name === user);
-    const check = async (query, expected, request) => {
-      if (lists(query) !== (await expected)) {
-        const kind = lists(query) ? 'unfounded' : 'missed';
-        problems.push({ kind, id: 'who-can', request, scope: binding.kind, rules });
-      }
-    };
-    const targets = new Map(
-      [...REQUESTS, ...own].map(r => [`${r.verb} ${r.group}/${r.resource}`, r])
-    );
-    for (const [request, { group, resource, verb }] of targets) {
-      const query = { group, resource, verb, ...(namespaced && { namespace: NS }) };
-      await check(query, any(group, resource, verb), request);
-      // A named create would be asked about an object that does not exist yet.
-      if (!resource.includes('/') && (verb === 'create' || verb === 'deletecollection')) continue;
-      // Through a RoleBinding, the only Namespace object is its own.
-      const ownNamespace = namespaced && group === '' && /^namespaces(\/|$)/.test(resource);
-      for (const name of ownNamespace ? [NS] : ['other', ...named]) {
-        await check(
-          { ...query, name },
-          may(group, resource, verb, name),
-          `${request} named ${name}`
-        );
-      }
+    // R15: a request on a resource, or with a verb, that nobody has thought of.
+    const wildcard = [];
+    const written = [...new Set(rules.flatMap(r => r.resources ?? []))];
+    const concrete = [
+      ...new Set([
+        ...EVERY_RESOURCE,
+        ...written
+          .filter(r => !r.endsWith('/*'))
+          .map(r => r.replace(/^\*$/, 'zz').replace(/^\*\//, 'zz/')),
+      ]),
+    ];
+    const verbsAsked = [
+      ...READ,
+      ...WRITE,
+      ...DELETE,
+      ...words('bind escalate approve impersonate zz'),
+    ];
+    for (const group of [...GROUPS, 'example.com', 'zz.example']) {
+      for (const verb of verbsAsked) wildcard.push(any(group, 'zz', verb));
+      for (const resource of concrete) wildcard.push(any(group, resource, 'zz'));
     }
+    if (await anyOf(wildcard)) permitted.set('R15', 'a resource or verb nobody has thought of');
 
+    // Section 7: the findings of the principal, from all its bindings.
+    const index = indexRoles(roles);
+    const principal = listPrincipals(bindings, index).find(
+      p => p.kind === subject.kind && p.name === subject.name
+    );
+    const findings = [...principal.grants, ...principal.combinations].flatMap(g => g.findings);
+    const reported = new Set(findings.map(f => f.id));
     const scope = namespaced ? 'namespace' : 'cluster';
-    const reported = new Set(analyzeRules(rules, scope).map(f => f.id));
     const where = { scope, rules };
+    const problem = (kind, id, request) => problems.push({ kind, id, request, ...where });
+    // R01 stands for every row and combination.
+    const full1 = reported.has('R01');
     for (const [id, request] of permitted) {
-      // R01 stands for every row and combination.
-      if (!reported.has(id) && !(reported.has('R01') && id !== 'R01')) {
-        problems.push({ kind: 'missed', id, request, ...where });
+      if (!reported.has(id) && !(full1 && id !== 'R01')) problem('missed', id, request);
+    }
+    for (const { id, group, resource, verb } of requests) {
+      if (!full1 && reported.has(id) && !covers(findings, id, resource, verb)) {
+        problem('uncovered', id, `${verb} ${group}/${resource}`);
       }
     }
     for (const id of reported) {
-      // R15 is about how a rule is written, and the residual requests are only samples.
-      if (id !== 'R15' && !RESIDUAL.has(id) && !permitted.has(id)) {
-        problems.push({ kind: 'unfounded', id, ...where });
+      // The residual requests are only samples.
+      if (!RESIDUAL.has(id) && !permitted.has(id)) problem('unfounded', id);
+    }
+
+    // Section 8. Asked about what the rules name, and a few things they may not.
+    const definite = rules
+      .flatMap(r => r.verbs ?? [])
+      .filter(v => /^impersonate-on:[a-z-]+:[a-z]+$/.test(v));
+    const targets = new Map();
+    const add = (group, resource, verb) => {
+      const key = `${group}/${resource}`;
+      if (!targets.has(key)) {
+        const base = [...READ, ...WRITE, ...DELETE, ...words('bind escalate approve impersonate')];
+        targets.set(key, { group, resource, verbs: new Set([...base, ...definite]) });
+      }
+      if (verb) targets.get(key).verbs.add(verb);
+    };
+    for (const { apiGroups = [], resources = [] } of rules) {
+      for (const group of apiGroups) {
+        for (const resource of resources) {
+          const known = resource === '*' || resource.includes('*/') ? undefined : resource;
+          if (known && !known.endsWith('/*')) add(group === '*' ? pick(GROUPS) : group, known);
+          else
+            for (let n = 0; n < 3; n++) add(group === '*' ? pick(GROUPS) : group, pick(concrete));
+        }
+      }
+    }
+    for (let n = 0; n < 2; n++) add(pick(GROUPS), pick(EVERY_RESOURCE));
+    for (const r of [...REQUESTS, ...own]) {
+      if (targets.has(`${r.group}/${r.resource}`)) add(r.group, r.resource, r.verb);
+    }
+
+    const entryFor = query =>
+      whoCan(bindings, index, query).entries.find(
+        e => e.kind === subject.kind && e.name === subject.name
+      );
+    for (const [target, { group, resource, verbs }] of targets) {
+      const asked = [...verbs];
+      const yes = await Promise.all(asked.map(verb => any(group, resource, verb)));
+      const clusterWide = clusterScoped.has(`${group}/${resource.split('/')[0]}`);
+      // No namespace, the binding's own, and one that no RoleBinding is in.
+      for (const namespace of [undefined, NS, 'elsewhere']) {
+        const there = !namespaced || namespace !== 'elsewhere' || clusterWide;
+        const entry = entryFor({ group, resource, ...(namespace && { namespace }) });
+        const at = `${target} in ${namespace ?? 'any namespace'}`;
+        const listed = there && yes.some(Boolean);
+        if (!!entry !== listed) {
+          problem(entry ? 'unfounded' : 'missed', 'who-can', at);
+        }
+        if (!entry || !listed) continue;
+        /** W3: a "*" limited to names does not include create or deletecollection. */
+        const shows = verb =>
+          entry.verbs.includes(verb) ||
+          entry.grants.some(
+            g =>
+              g.verbs.includes('*') &&
+              !(g.names && !resource.includes('/') && ['create', 'deletecollection'].includes(verb))
+          );
+        const found = entry.grants.flatMap(g => g.findings);
+        for (const [n, verb] of asked.entries()) {
+          if (shows(verb) !== yes[n]) {
+            problem(yes[n] ? 'missed' : 'unfounded', 'who-can verb', `${verb} ${at}`);
+          }
+        }
+        for (const extra of entry.verbs) {
+          if (extra !== '*' && !asked.includes(extra)) {
+            problem('unfounded', 'who-can verb', `${extra} ${at}`);
+          }
+        }
+        for (const r of requests) {
+          if (r.group !== group || r.resource !== resource) continue;
+          if (!covers(found, r.id, resource, r.verb)) {
+            problem('uncovered', 'who-can', `${r.id} ${r.verb} ${at}`);
+          }
+        }
+      }
+      // With a verb, and with each name the rules could care about.
+      for (const [n, verb] of asked.entries()) {
+        const query = { group, resource, verb, ...(namespaced && { namespace: NS }) };
+        const check = async (name, expected) => {
+          const entry = entryFor({ ...query, ...(name && { name }) });
+          if (!!entry !== (await expected)) {
+            const request = `${verb} ${target} named ${name}`;
+            problem(entry ? 'unfounded' : 'missed', 'who-can', request);
+          }
+        };
+        await check(undefined, yes[n]);
+        // A named create would be asked about an object that does not exist yet.
+        if (!resource.includes('/') && (verb === 'create' || verb === 'deletecollection')) continue;
+        // Through a RoleBinding, the only Namespace object is its own.
+        const ownNamespace = namespaced && group === '' && /^namespaces(\/|$)/.test(resource);
+        for (const name of ownNamespace ? [NS] : ['other', ...named]) {
+          await check(name, may(group, resource, verb, name));
+        }
       }
     }
   }
 } finally {
   proxy?.kill();
   kubectl(['delete', 'clusterrole,clusterrolebinding', '-l', LABEL, '--wait=false']);
+  // Roles and RoleBindings go with the namespace.
   kubectl(['delete', 'namespace', NS, '--wait=false']);
 }
 
@@ -494,6 +662,6 @@ for (const [key, list] of [...groups].sort()) {
 }
 console.log(
   `\nKubernetes ${JSON.parse(server).serverVersion.gitVersion}, seed ${seedArg}: ` +
-    `${cases.length} roles, ${asked} requests, ${problems.length} disagreement(s)`
+    `${cases.length} cases, ${asked} requests, ${problems.length} disagreement(s)`
 );
 process.exit(problems.length ? 1 : 0);

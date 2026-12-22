@@ -6,7 +6,7 @@
 #
 # Needs Docker, kind, kubectl and openssl. Environment:
 #   KEEP=1      keep the cluster afterwards, and reuse it next time
-#   ROLES=600   random roles per seed
+#   ROLES=200   random roles per seed
 #   SEEDS="1 2 3"
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,6 +31,6 @@ echo "== The rules' claims about Kubernetes"
 node hack/verify-rules.mjs "$kubeconfig" || status=1
 for seed in ${SEEDS:-1 2 3}; do
   echo "== The analysis against the authorizer, seed $seed"
-  node hack/compare-rules.mjs "$kubeconfig" "${ROLES:-600}" "$seed" || status=1
+  node hack/compare-rules.mjs "$kubeconfig" "${ROLES:-200}" "$seed" || status=1
 done
 exit $status

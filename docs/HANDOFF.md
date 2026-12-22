@@ -44,19 +44,18 @@ Then open http://localhost:4466/c/kind-rbactory/roles.
 
 Branch `spike/headlamp-port`; `git log --oneline` shows the history.
 
-- The security analysis follows `docs/security-analysis-rules.md`, not the original tool, which is broken. Rule data is in `src/rbac/analysis/catalogue.ts`, evaluation in `analyze.ts`, principals in `src/rbac/graph/principals.ts`.
-- Views: Risk and Origin columns on the Roles and Role Bindings tables, a "Security findings" details section, and a Principals page (F5, `spike`).
+- The security analysis follows `docs/security-analysis-rules.md`, not the original tool, which is broken. Rule data is in `src/rbac/analysis/catalogue.ts`, evaluation in `analyze.ts`, principals in `src/rbac/graph/principals.ts`, "who can" in `whoCan.ts`.
+- Views: Risk and Origin columns on the Roles and Role Bindings tables, a "Security findings" details section, a Principals page (F5) and an Access audit page (F7), both `spike`.
 - `docs/parity/FEATURES.md` is the matrix; `node scripts/parity-summary.mjs` counts statuses. `docs/parity/WORKLOG.md` is the log. Update both with every change.
-- `.local/headlamp-issue.md` is the upstream issue draft and `.local/screenshots/` has screenshots (both gitignored). Both predate the rules: the screenshots show old ratings, and the draft's "before writing any code" line and bracketed items need attention.
+- `.local/headlamp-issue.md` is the upstream issue draft and `.local/screenshots/` has screenshots (both gitignored).
 
-`npm run check:rules` (about five minutes; needs Docker, kind, kubectl and openssl) creates a cluster, checks the rules' claims (`hack/verify-rules.mjs`) and compares the engine with the authorizer (`hack/compare-rules.mjs`). Run it after any change to the rules or the engine.
+`npm run check:rules` (about ten minutes; needs Docker, kind, kubectl and openssl) creates a cluster, checks the rules' claims (`hack/verify-rules.mjs`) and compares the engine with the authorizer (`hack/compare-rules.mjs`). Run it after any change to the rules or the engine.
 
 ## Next steps
 
-1. Independent check of the latest changes (a fresh reviewer with no context).
-2. Update the issue draft and screenshots, then post it (user's call).
-3. Who can access a resource (rules section 8, F7).
-4. Principal permissions view (F6).
+1. Post the upstream issue (user's call). The draft and screenshots in `.local/` were redone on 2026-12-22; the bracketed items need the user. It has to say how this relates to the open RBAC visualizer (headlamp #8239, issue #7413).
+2. Independent check of the fixes from the fourth review (not yet reviewed).
+3. Principal permissions view (F6), after the answer on where this belongs.
 
 ## Things to know
 
