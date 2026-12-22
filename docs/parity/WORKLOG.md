@@ -239,3 +239,15 @@ The reviewer found no severe regression, but: several `verify-rules.mjs` checks 
 **Found while fixing, missed by all three reviews:** a `*` verb did not include `bind`, `escalate`, `approve` or `impersonate` on a named resource, so for example `*` on `users` did not report R03. Against rule M1.
 
 **Verifier:** rewritten so that refusals must be Forbidden, scope claims use real requests, it refuses a cluster where a new signed-in user already has access, and it cleans up after a failure. 0 claims failed on both 1.36 clusters.
+
+## 2026-12-22: Comparing the analysis with the authorizer
+
+`hack/compare-rules.mjs` generates random roles, asks a kind API server what each permits, and checks both directions against what is reported. Its list of requests per rule is written from the rules document, not from the code. `npm run check:rules` makes the cluster (`hack/kind-rules.yaml`: Kubernetes 1.36.4, every alpha and beta API), runs this and `verify-rules.mjs`, and deletes it.
+
+**One engine defect:** R02 said "any verb", so a `*` resource with a verb such as `impersonate:arbitrary-node` or `bind` was rated critical for kubelet access. R02 now lists the verbs a proxied request can have.
+
+**Other disagreements were errors in the script** (names on top-level `create`, subresources literally called `*`, too few resources and URLs tried, R28 under a `*` verb).
+
+**What it does not check:** levels; R15; that a reported R17, R21 or R22 is founded (only samples are tried); whether a permitted request has the consequence the rules describe.
+
+`esbuild` is used to load the engine; it arrives with `vite`, which the plugin library depends on, and the lockfile pins it. No dependency was added.

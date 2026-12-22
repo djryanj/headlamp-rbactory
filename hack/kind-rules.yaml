@@ -1,0 +1,12 @@
+# The cluster that hack/check-rules.sh checks the analysis against: every alpha and beta API,
+# so that every resource type and feature the rules mention exists.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.36.4
+featureGates:
+  AllAlpha: true
+  AllBeta: true
+runtimeConfig:
+  'api/all': 'true'

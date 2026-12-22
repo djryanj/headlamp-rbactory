@@ -49,7 +49,7 @@ Branch `spike/headlamp-port`; `git log --oneline` shows the history.
 - `docs/parity/FEATURES.md` is the matrix; `node scripts/parity-summary.mjs` counts statuses. `docs/parity/WORKLOG.md` is the log. Update both with every change.
 - `.local/headlamp-issue.md` is the upstream issue draft and `.local/screenshots/` has screenshots (both gitignored). Both predate the rules: the screenshots show old ratings, and the draft's "before writing any code" line and bracketed items need attention.
 
-`node hack/verify-rules.mjs <kubeconfig>` checks the rules' claims against a kind cluster made for it (1.36 or later for the impersonation checks).
+`npm run check:rules` (about five minutes; needs Docker, kind, kubectl and openssl) creates a cluster, checks the rules' claims (`hack/verify-rules.mjs`) and compares the engine with the authorizer (`hack/compare-rules.mjs`). Run it after any change to the rules or the engine.
 
 ## Next steps
 

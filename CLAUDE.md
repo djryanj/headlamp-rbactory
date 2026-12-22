@@ -44,6 +44,7 @@ npm test           # vitest
 npm run build      # production bundle to dist/
 npm start          # watch and rebuild
 npm run i18n       # extract translatable strings
+npm run check:rules  # analysis rules against a real API server (kind, ~5 min)
 ```
 
 Run tsc, lint, format check and tests before every commit. All must pass.
