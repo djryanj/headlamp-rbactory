@@ -1,0 +1,45 @@
+// .devcontainer/devcontainer.json
+{
+  "name": "Headlamp RBACtory plugin",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24-trixie",
+
+  "features": {
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+      "version": "latest",
+      "helm": "latest",
+      "minikube": "none"
+    },
+    // Docker daemon inside the container: runs the kind cluster and the Headlamp container.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "version": "latest",
+      "moby": false
+    }
+  },
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "ms-kubernetes-tools.vscode-kubernetes-tools"
+      ]
+    }
+  },
+
+  // 4466 is Headlamp's default port.
+  "forwardPorts": [4466],
+
+  "mounts": [
+    // node_modules lives in a named volume: the Windows checkout holds Windows-native binaries
+    // (esbuild, swc) that cannot run on Linux, and bind-mounted installs are slow.
+    "source=headlamp-rbactory-node_modules,target=${containerWorkspaceFolder}/node_modules,type=volume",
+    // The original tools, read-only, as siblings of the workspace so the relative paths in
+    // CLAUDE.md and docs/parity/FEATURES.md (../k8s-rbactory-frontend/...) resolve.
+    "source=${localWorkspaceFolder}/../k8s-rbactory-frontend,target=/workspaces/k8s-rbactory-frontend,type=bind,readonly",
+    "source=${localWorkspaceFolder}/../k8s-rbactory-backend,target=/workspaces/k8s-rbactory-backend,type=bind,readonly"
+  ],
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "remoteUser": "node"
+}

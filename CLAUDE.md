@@ -22,20 +22,33 @@ Two files in `docs/parity/` track the port:
 
 Whenever you add, change or drop behaviour, **update both in the same commit**. Do not mark a row `parity` without recording Evidence (a test name, a fixture, or a side-by-side check). Never delete a row; mark it `drop` with a reason. `node scripts/parity-summary.mjs` prints the counts.
 
+## Environment: work in the devcontainer
+
+Develop **inside the devcontainer** (`.devcontainer/`), not on Windows. On Windows the plugin CLI is broken under Node 24 (see below) and `node_modules` would hold platform-specific binaries. The container is Linux with Node 24, kubectl, helm, Docker-in-Docker and `kind`.
+
+- Read `docs/HANDOFF.md` first: it has the current state and next steps.
+- The original tools are mounted **read-only** beside the workspace: `../k8s-rbactory-frontend` and `../k8s-rbactory-backend` (the "FE" and "BE" of the parity log). You cannot modify them.
+- `node_modules` is a Docker volume, created by `npm ci` in `.devcontainer/post-create.sh`. Do not install on the host.
+- The container has no git identity unless VS Code copied one in. Commits need `user.name`/`user.email` (`git config user.name`); ask the user rather than inventing one.
+- Reopen: VS Code "Dev Containers: Reopen in Container", or `npx @devcontainers/cli up --workspace-folder .` then `... exec --workspace-folder . bash`.
+
 ## Commands
 
-The plugin CLI (`npm run tsc|lint|test`) **fails on Windows with Node 24**: Node refuses to spawn `.cmd` files (`EINVAL`) and prints only "Problem running ...". Use the underlying tools directly. They are equivalent:
+Inside the container the normal scripts work:
 
 ```bash
-npx tsc --noEmit                                   # npm run tsc
-npx eslint -c package.json --max-warnings 0 --ext .js,.ts,.tsx src/     # npm run lint
-npx vitest run -c node_modules/@kinvolk/headlamp-plugin/config/vite.config.mjs   # npm run test
-npx prettier --check "src/**/*.{ts,tsx}"           # npm run format (check only)
+npm run tsc        # type check
+npm run lint       # eslint, zero warnings allowed
+npm run format     # prettier --write (check with: npx prettier --check "src/**/*.{ts,tsx}")
+npm test           # vitest
+npm run build      # production bundle to dist/
+npm start          # watch and rebuild
+npm run i18n       # extract translatable strings
 ```
 
-Anything that does not spawn `.cmd` still works through npm (`npm run build`, `npm run package`, `npm start`) unless it fails the same way; if it does, call the underlying binary or use Node 22.
-
 Run tsc, lint, format check and tests before every commit. All must pass.
+
+**Windows fallback only** (Node 24 refuses to spawn `.cmd` files, `EINVAL`, so `npm run tsc|lint|test` print just "Problem running ..."): call the tools directly with `npx tsc --noEmit`, `npx eslint -c package.json --max-warnings 0 --ext .js,.ts,.tsx src/`, `npx vitest run -c node_modules/@kinvolk/headlamp-plugin/config/vite.config.mjs`.
 
 ## Development method: TDD
 

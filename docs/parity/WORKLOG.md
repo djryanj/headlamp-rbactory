@@ -44,3 +44,17 @@ Record failures and decisions, not just successes.
 **Status changes:** L1 `todo` to `ported`; L5 `todo` to `ported`.
 
 **Next:** differential check against the original code for `parity`; then the data hooks and a first page so there is something to screenshot in a running Headlamp.
+
+## 2026-12-21: Move development into a devcontainer
+
+**Why:** the plugin CLI cannot run its own scripts on Windows with Node 24, and `node_modules` built on Windows is not usable on Linux.
+
+**Done:** `.devcontainer/` modelled on the original's (same `javascript-node:24-trixie` image, kubectl/helm and Docker-in-Docker features), adapted for a plugin:
+- Dropped Go, and the bind mount of the host `~/.kube`: the spike uses a `kind` cluster inside the container, so the host's cluster credentials stay out of it.
+- Added `kind` v0.30.0, installed by `post-create.sh` with its published sha256 verified.
+- `node_modules` is a named volume, so the Windows install cannot leak in; `npm ci` fills it.
+- The original frontend and backend are bind-mounted read-only at `/workspaces/k8s-rbactory-{frontend,backend}`, so the `../k8s-rbactory-*` paths in the docs resolve and the originals cannot be modified.
+
+**Verified:** built from scratch with the devcontainers CLI. `npm run tsc|lint|test|build` pass (54 tests), the read-only mounts reject writes, Docker works, and `kind` created and deleted a v1.34 cluster. **Not verified:** opening through VS Code, port forwarding, the `anthropic.claude-code` extension ID.
+
+**Status changes:** none (tooling only). CLAUDE.md and `docs/HANDOFF.md` updated.
