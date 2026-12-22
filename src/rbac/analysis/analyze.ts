@@ -326,7 +326,8 @@ export function findCombinations(rules: PolicyRule[], scope: Scope): Finding[] {
     [
       ...get(RBAC, 'rolebindings', 'create'),
       ...get(RBAC, 'clusterrolebindings', 'create'),
-      ...get(RBAC, 'clusterrolebindings', 'update', 'patch').filter(h => names(h, 'cluster-admin')),
+      // D7: whatever it names, it may be one that grants cluster-admin.
+      ...get(RBAC, 'clusterrolebindings', 'update', 'patch'),
     ],
   ]);
 

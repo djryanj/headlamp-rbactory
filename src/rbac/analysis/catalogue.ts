@@ -72,7 +72,9 @@ export const ROWS: Row[] = [
   row(
     'R03',
     'critical-destructive',
-    on('', 'users groups', 'impersonate', 'high', ['system:masters'])
+    on('', 'users', 'impersonate', 'high'),
+    // Only the group has special rights.
+    on('', 'groups', 'impersonate', 'high', ['system:masters'])
   ),
   row('R04', 'critical-sensitive', on('', 'secrets', `${READ} update patch deletecollection`)),
   row('R05', 'critical-sensitive', on('', 'serviceaccounts/token', 'create')),
@@ -180,7 +182,7 @@ export const isClusterScoped = (group: string, resource: string): boolean =>
 export function effectiveInNamespace(group: string, resource: string, verb: string): boolean {
   if (!isClusterScoped(group, resource)) return true;
   if (group === '' && /^namespaces(\/(status|finalize))?$/.test(resource)) {
-    return ['get', 'update', 'patch', 'delete'].includes(verb);
+    return ['get', 'watch', 'update', 'patch', 'delete'].includes(verb);
   }
   return group === RBAC && resource === 'clusterroles' && verb === 'bind';
 }

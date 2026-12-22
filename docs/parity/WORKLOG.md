@@ -260,3 +260,18 @@ The reviewer found no severe regression, but: several `verify-rules.mjs` checks 
 - The list loading and its notices moved from the Principals page into `useRbacData`. This found a case where a list failure that could not be tied to a cluster left ratings unmarked; fixed.
 - `hack/compare-rules.mjs` now also checks, for every request it asks, that `whoCan` lists the user exactly when the server permits it. Seeds 1 to 3, 600 roles each: no disagreements. Three faults put into `whoCan` on purpose were each caught.
 - Removed `AccessGrant` and `ResourceRef` from `types.ts`: carried over from the original and unused.
+
+## Fourth independent review
+
+A reviewer with no context reported these, and all are fixed, with tests:
+
+- Allowed namespaces: Principals and Access audit read Roles and RoleBindings only there, and showed the result as complete (E6).
+- C1 missed editing a ClusterRoleBinding other than `cluster-admin` that grants it, such as kubeadm's. Any named one now counts (D7).
+- A RoleBinding also grants `watch` on its own Namespace (S2). R03 treated a *user* named `system:masters` like the group.
+- Access audit: a group chosen with a suggestion stayed for the next resource, and nothing said the resource was in the core group; "Built-in" looked only at the bindings that answered; R15 was reported; verbs that grant nothing were listed; a `*` limited to names looked unlimited; unreadable roles were not named.
+- The "Why?" dialogs kept a copy of the row, so an update did not reach them.
+- `locales/en/translation_old.json` had been committed.
+
+It also showed that `compare-rules.mjs` passed with four serious faults planted at once: it checked only that the subject appeared in a "who can" answer, never checked R15, compared IDs without the resources and verbs behind them, and had one user with one binding per case. It now uses users, groups and ServiceAccounts with up to two bindings, goes through `listPrincipals`, and checks verbs, coverage, R15 and three namespaces. Each of the four faults is now caught. Default cases per seed went from 600 to 200, because each costs more. Levels are still not compared.
+
+Not fixed: custom cluster-scoped resources are taken as namespaced (S5), so Access audit can list RoleBinding subjects for them, and does not say so. A dropped watch in Headlamp might leave pages stale; not verified.

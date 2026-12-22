@@ -31,7 +31,7 @@ In the tables below, `userextras/*` means any subresource of `userextras`, `<mod
 | ID | Scope rule |
 |---|---|
 | S1 | A ClusterRoleBinding grants the role's rules in every namespace and on cluster-scoped resources. |
-| S2 | A RoleBinding grants them only in its own namespace, also when it refers to a ClusterRole. Permissions on cluster-scoped resources and non-resource URLs then have no effect and raise no finding, with two exceptions: the binding's own Namespace object (`get`, `update`, `patch`, `delete`, and its `status` and `finalize` subresources), and `bind` on `clusterroles`, which the API server checks in the RoleBinding's namespace ([source][escalation]). |
+| S2 | A RoleBinding grants them only in its own namespace, also when it refers to a ClusterRole. Permissions on cluster-scoped resources and non-resource URLs then have no effect and raise no finding, with two exceptions: the binding's own Namespace object (`get`, `watch` through the older `/watch/` path, `update`, `patch`, `delete`, and its `status` and `finalize` subresources), and `bind` on `clusterroles`, which the API server checks in the RoleBinding's namespace ([source][escalation]). |
 | S3 | A Role or ClusterRole that is looked at on its own is rated by what it would grant where it can be bound. |
 | S4 | Scope is shown with every rating ("in namespace X", "cluster-wide"). It is not a finding and does not change the level. |
 | S5 | The built-in cluster-scoped resources are known. A resource that is not in that list, including every custom resource, is assumed namespaced, so it is never dropped. |
@@ -61,7 +61,7 @@ The rating of a role, binding or principal is the highest level among its findin
 |---|---|---|---|---|---|---|
 | R01 | Full control | `*` group, `*` resources | `*` | `critical-destructive` | not R01 | Every current and future permission ([docs][rbac-wild]). Limited by `resourceNames`, it is rated by the other rows |
 | R02 | Kubelet API access | core `nodes/proxy` | `get`, `list`, `watch`, `create`, `update`, `patch`, `delete`: what a request through the proxy can be; `get` is enough | `critical-destructive` | same | Command execution in every pod on the node, bypassing audit and admission ([guidance][g-nodeproxy]) |
-| R03 | Impersonate users or groups | core `users`, `groups` | `impersonate` | `critical-destructive` | `high`; `same` if the names include `system:masters` | Act as anyone, including `system:masters` ([guidance][g-imp]) |
+| R03 | Impersonate users or groups | core `users`, `groups` | `impersonate` | `critical-destructive` | `high`; `same` if the names on `groups` include `system:masters` (a user of that name has no special rights) | Act as anyone, including `system:masters` ([guidance][g-imp]) |
 
 ### 5.2 Credentials and secret data
 
@@ -113,7 +113,7 @@ Evaluated over all the rules that apply to the same scope, whether they come fro
 
 | ID | Finding | Needs all of | Level | Why |
 |---|---|---|---|---|
-| C1 | Grant any role to anyone | `bind` on `clusterroles` (all names, or names including `cluster-admin`) with `create` on `rolebindings` or `clusterrolebindings`, or with `update` or `patch` on `clusterrolebindings` (all names, or `cluster-admin`) | `critical-destructive` | Can bind `cluster-admin`, or add subjects to the binding that already grants it. `roleRef` cannot be changed, so editing RoleBindings is not enough ([docs][rbac]). A `bind` limited to other roles is reported by R09 alone |
+| C1 | Grant any role to anyone | `bind` on `clusterroles` (all names, or names including `cluster-admin`) with `create` on `rolebindings` or `clusterrolebindings`, or with `update` or `patch` on `clusterrolebindings` (any names, D7) | `critical-destructive` | Can bind `cluster-admin`, or add subjects to the binding that already grants it. `roleRef` cannot be changed, so editing RoleBindings is not enough ([docs][rbac]). A `bind` limited to other roles is reported by R09 alone |
 | C2 | Write any permission into a role | `escalate` with `update` or `patch`, both on `roles` or both on `clusterroles`, able to name the same object | `critical-destructive` | Changes a role that is already bound, with no limit |
 | C3 | Mint client certificates | `create` on `certificatesigningrequests`, R12, and R25 for the signer `kubernetes.io/kube-apiserver-client` (no names, that name, or `kubernetes.io/*`) | `critical-destructive` | A certificate for almost any user or group; admission refuses `system:masters` ([guidance][g-csr]) |
 
@@ -154,11 +154,11 @@ The question is a resource: its API group and name (a subresource is written `po
 |---|---|
 | W1 | A rule counts when it matches the API group and resource asked about (M2, M3), and the verb if one is given (M1). |
 | W2 | A ClusterRoleBinding always applies. A RoleBinding applies to a namespaced resource, in its own namespace only; on a cluster-scoped resource it applies only as far as S2 says. A namespace given in the question restricts a namespaced resource to what applies there, and is ignored for a cluster-scoped one. A RoleBinding reaches the Namespace object of its own namespace, so its rules are checked against that name. |
-| W3 | With an object name, a rule with `resourceNames` counts only if it lists that name, and never for `create` or `deletecollection` on a top-level resource (M4). Without one, such rules count, and the answer says which names they are limited to. |
+| W3 | With an object name, a rule with `resourceNames` counts only if it lists that name, and never for `create` or `deletecollection` on a top-level resource (M4). Without one, such rules count, and the answer says which names they are limited to; a `*` verb so limited is shown as not including those two. |
 | W4 | Listed are the subjects that the applying bindings name (identified as in P3), and `system:masters`, which has every verb. A group's row stands for its members: a subject's row shows only what bindings that name it give. |
-| W5 | Each answer shows the verbs, and for each grant the binding, the role, the scope and the PolicyRules. |
-| W6 | Findings are those of sections 5 and 6 for the part of each PolicyRule that concerns the resource asked about, so the level rates **this access**, not the role. R01 and R15 describe how a whole rule is written; R01 is therefore never reported here. B01 to B03 are significant by this access too. Combinations (5.5) are not evaluated. |
-| W7 | If a list could not be read, or an applying binding refers to a role that is not available, say that the answer may be incomplete, and name those bindings. |
+| W5 | Each answer shows the verbs that give something (one that section 2 says grants nothing is left out), and for each grant the binding, the role, the scope and the PolicyRules. |
+| W6 | Findings are those of sections 5 and 6 for the part of each PolicyRule that concerns the resource asked about, so the level rates **this access**, not the role. R01 and R15 describe how a whole rule is written, so neither is reported here. B01 to B03 are significant by this access too. Combinations (5.5) are not evaluated. |
+| W7 | If a list could not be read, or an applying binding refers to a role that is not available, say that the answer may be incomplete, and name those bindings and roles. |
 
 There are no thresholds on the number of subjects.
 
@@ -171,6 +171,7 @@ There are no thresholds on the number of subjects.
 | E3 | It shows where they come from: role, binding and scope. |
 | E4 | When something could not be read, it says so, naming the role. Missing data never lowers a rating silently. |
 | E5 | No findings is shown as "No findings", not "safe", in a neutral colour, with a note that not every risk is checked. |
+| E6 | When a cluster is limited to allowed namespaces, Roles and RoleBindings are read only there: pages that join them say which namespaces, and mark that cluster's ratings incomplete. |
 
 ## 10. Built-in objects
 
@@ -190,6 +191,7 @@ There are no thresholds on the number of subjects.
 | D4 | Is running workloads `high` or `critical-sensitive`? | `high` (R06): it needs a further step to get the secret |
 | D5 | Do the level names mix two things? | Keep the six names |
 | D6 | Should built-in roles and bindings be treated differently? | Rated like any other, and filterable (section 10) |
+| D7 | Which ClusterRoleBindings can be edited for C1? | Any: several can grant `cluster-admin` (kubeadm makes a second), and a rule does not show which do, so this over-reports rather than misses. RoleBindings are not counted, as none is sure to grant it |
 
 ## Sources
 

@@ -154,6 +154,47 @@ describe('AccessAuditPage', () => {
     expect(screen.getByRole('textbox', { name: 'Namespace' })).toBeDisabled();
   });
 
+  it('says when the resource is in the core group, or in no role', async () => {
+    await ask();
+    const group = screen.getByRole('textbox', { name: 'API group' });
+    await userEvent.type(group, 'apps');
+    expect(screen.getByText(/Also named in the API group core/)).toBeInTheDocument();
+    await userEvent.type(resource(), 'x');
+    expect(screen.getByText('No role names this resource in this group')).toBeInTheDocument();
+  });
+
+  it('forgets a suggested group when another resource is typed', async () => {
+    lists.ClusterRole = list(
+      object('ClusterRole', 'd', undefined, {
+        rules: [{ apiGroups: ['apps'], resources: ['deployments'], verbs: ['get'] }],
+      })
+    );
+    await ask('deploy');
+    await userEvent.click(screen.getByRole('option', { name: 'deployments (apps)' }));
+    const group = screen.getByRole('textbox', { name: 'API group' });
+    expect(group).toHaveValue('apps');
+    await userEvent.clear(resource());
+    expect(group).toHaveValue('');
+  });
+
+  it('says what a * limited to names does not include', async () => {
+    lists.Role = list(
+      object('Role', 'secrets', 'demo', {
+        rules: [{ apiGroups: [''], resources: ['secrets'], verbs: ['*'], resourceNames: ['one'] }],
+      })
+    );
+    await ask();
+    expect(annRow()).toHaveTextContent('any verb except create and deletecollection');
+  });
+
+  it('E6 says which namespaces it is limited to', async () => {
+    selected = ['c'];
+    allowed = { c: ['demo'] };
+    await ask();
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent(/only the namespaces demo/);
+    expect(annRow()).toHaveTextContent('At least');
+  });
+
   it('explains a rating on request', async () => {
     await ask();
     await userEvent.click(screen.getByRole('button', { name: 'Why is ann rated this way' }));
@@ -168,7 +209,7 @@ describe('AccessAuditPage', () => {
   it('names the bindings whose role it could not read', async () => {
     lists.Role = list();
     await ask();
-    expect(screen.getByRole('alert')).toHaveTextContent('b');
+    expect(screen.getByRole('alert')).toHaveTextContent('demo/b (Role secrets)');
     expect(screen.getByRole('alert')).toHaveTextContent(/may be incomplete/);
   });
 

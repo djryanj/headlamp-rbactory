@@ -64,7 +64,7 @@ function knownResources(roles: Iterable<{ rules?: { [key: string]: string[] | un
 }
 
 /** Where each grant of the answer comes from (E1 to E3). */
-function AccessFindings({ entry }: { entry: AccessEntry }) {
+function AccessFindings({ entry, note }: { entry: AccessEntry; note?: string }) {
   const { t } = useTranslation();
   const { scope } = useRiskText();
   const superuser = entry.ownFindings.filter(f => f.id === 'B04');
@@ -74,7 +74,7 @@ function AccessFindings({ entry }: { entry: AccessEntry }) {
     <>
       {!entry.rating.complete && (
         <Alert severity="warning">
-          {t('Not everything could be read, so this rating may be too low')}
+          {note ?? t('Not everything could be read, so this rating may be too low')}
         </Alert>
       )}
       {superuser.length > 0 && (
@@ -112,16 +112,25 @@ export default function AccessAuditPage() {
   const [verb, setVerb] = React.useState('');
   const [namespace, setNamespace] = React.useState('');
   const [name, setName] = React.useState('');
-  const [explained, setExplained] = React.useState<AccessEntry | null>(null);
+  // Which entry is explained, not a copy of it, so that the dialog follows updates.
+  const [explainedKey, setExplained] = React.useState<string | null>(null);
+  /** The group that choosing a suggestion filled in, to clear with the resource. */
+  const suggested = React.useRef(false);
   const titleId = React.useId();
 
   const known = React.useMemo(() => knownResources(index.values() as any), [index]);
   const asked = resource.trim();
   const inGroup = group.trim();
   const clusterScoped = isClusterScoped(inGroup, asked);
-  const otherGroups = known
-    .filter(k => k.resource === asked && k.group && k.group !== inGroup)
-    .map(k => k.group);
+  const groupName = (g: string) => g || t('core');
+  const namedIn = known.filter(k => k.resource === asked).map(k => k.group);
+  const otherGroups = namedIn.filter(g => g !== inGroup).map(groupName);
+  let groupHint = t('Empty means the core group');
+  if (otherGroups.length) {
+    groupHint = t('Also named in the API group {{groups}}', { groups: otherGroups.join(', ') });
+  } else if (asked && !namedIn.includes(inGroup)) {
+    groupHint = t('No role names this resource in this group');
+  }
   const inNamespace = clusterScoped ? '' : namespace.trim();
   const named = name.trim();
 
@@ -144,12 +153,30 @@ export default function AccessAuditPage() {
     [bindings, index, clusters, isListed, asked, inGroup, verb, inNamespace, named]
   );
 
-  const verbText = (v: string) => (v === '*' ? t('any verb (*)') : v);
+  /** W3: a "*" whose every source names objects does not include create or deletecollection. */
+  const verbsText = (e: AccessEntry) => {
+    const stars = e.grants.filter(g => g.verbs.includes('*'));
+    const limited = !asked.includes('/') && stars.length > 0 && stars.every(g => g.names);
+    const any = limited ? t('any verb except create and deletecollection') : t('any verb (*)');
+    return e.verbs.map(v => (v === '*' ? any : v)).join(', ');
+  };
   const severalClusters = new Set(answer?.entries.map(e => e.cluster)).size > 1;
   const scopesOf = (e: AccessEntry) =>
     [...new Set(e.grants.length ? e.grants.map(g => scope(g.namespace)) : [scope(undefined)])].join(
       ', '
     );
+
+  const keyOf = (e: AccessEntry) => JSON.stringify([e.cluster, e.kind, e.namespace, e.name]);
+  const explained = answer?.entries.find(e => keyOf(e) === explainedKey);
+  const bindingName = (b: AccessEntry['missing'][number]) =>
+    `${b.namespace ? `${b.namespace}/` : ''}${b.name} (${b.roleRef?.kind} ${b.roleRef?.name})`;
+  /** E4: what could not be read, for one row. */
+  const missingNote = (e: AccessEntry) =>
+    e.missing.length
+      ? t('Could not read {{roles}}, so this rating may be too low', {
+          roles: e.missing.map(bindingName).join(', '),
+        })
+      : undefined;
 
   const columns = [
     { header: t('Kind'), gridTemplate: 'min-content', accessorFn: (e: AccessEntry) => e.kind },
@@ -164,7 +191,7 @@ export default function AccessAuditPage() {
       : []),
     {
       header: t('Verbs'),
-      accessorFn: (e: AccessEntry) => e.verbs.map(verbText).join(', '),
+      accessorFn: verbsText,
     },
     {
       header: t('Granted by'),
@@ -216,11 +243,15 @@ export default function AccessAuditPage() {
         ratingRank(a.original.rating) - ratingRank(b.original.rating),
       Cell: ({ row }: { row: { original: AccessEntry } }) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <RiskBadge rating={row.original.rating} scope={scopesOf(row.original)} />
+          <RiskBadge
+            rating={row.original.rating}
+            scope={scopesOf(row.original)}
+            note={missingNote(row.original)}
+          />
           <Button
             size="small"
             aria-label={t('Why is {{name}} rated this way', { name: row.original.name })}
-            onClick={() => setExplained(row.original)}
+            onClick={() => setExplained(keyOf(row.original))}
           >
             {t('Why?')}
           </Button>
@@ -242,9 +273,18 @@ export default function AccessAuditPage() {
           freeSolo
           options={known}
           inputValue={resource}
-          onInputChange={(_, value) => setResource(value)}
+          onInputChange={(_, value, reason) => {
+            setResource(value);
+            if (reason !== 'reset' && suggested.current) {
+              suggested.current = false;
+              setGroup('');
+            }
+          }}
           onChange={(_, option) => {
-            if (option && typeof option !== 'string') setGroup(option.group);
+            if (option && typeof option !== 'string') {
+              setGroup(option.group);
+              suggested.current = true;
+            }
           }}
           getOptionLabel={o => (typeof o === 'string' ? o : o.resource)}
           renderOption={(props, o) => (
@@ -258,12 +298,11 @@ export default function AccessAuditPage() {
           {...field}
           label={t('API group')}
           value={group}
-          onChange={e => setGroup(e.target.value)}
-          helperText={
-            otherGroups.length
-              ? t('Also named in the API group {{groups}}', { groups: otherGroups.join(', ') })
-              : t('Empty means the core group')
-          }
+          onChange={e => {
+            suggested.current = false;
+            setGroup(e.target.value);
+          }}
+          helperText={groupHint}
         />
         <TextField
           {...field}
@@ -299,9 +338,7 @@ export default function AccessAuditPage() {
           {t(
             'Some bindings refer to roles that could not be read, so this answer may be incomplete ({{bindings}})',
             {
-              bindings: answer.unresolved
-                .map(b => (b.namespace ? `${b.namespace}/${b.name}` : b.name))
-                .join(', '),
+              bindings: answer.unresolved.map(bindingName).join(', '),
             }
           )}
         </Alert>
@@ -323,7 +360,7 @@ export default function AccessAuditPage() {
         >
           <DialogTitle id={titleId}>{[explained.kind, explained.name].join(' ')}</DialogTitle>
           <DialogContent>
-            <AccessFindings entry={explained} />
+            <AccessFindings entry={explained} note={missingNote(explained)} />
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setExplained(null)}>{t('Close')}</Button>

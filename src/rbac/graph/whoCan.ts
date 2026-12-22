@@ -68,7 +68,10 @@ export interface AccessEntry extends Subject {
   /** B01 to B06: findings about who the subject is. */
   ownFindings: Finding[];
   verbs: string[];
+  /** F1: whether every binding that names it is built-in. */
   builtIn: boolean;
+  /** W7: bindings naming it that could not be followed. */
+  missing: PrincipalBinding[];
   /** W6: of this access. */
   rating: Rating;
 }
@@ -111,10 +114,14 @@ function verbsOf(rule: PolicyRule, binding: PrincipalBinding, query: AccessQuery
   if (scoped) {
     const effective = (v: string) => effectiveInNamespace(group, resource, v);
     verbs = verbs
-      .flatMap(v => (v === '*' ? ['get', 'update', 'patch', 'delete', 'bind'] : [v]))
+      .flatMap(v => (v === '*' ? ['get', 'watch', 'update', 'patch', 'delete', 'bind'] : [v]))
       .filter(effective);
   }
-  return verbs.filter(v => !namesExclude(rule, resource, v));
+  // W5: a verb that section 2 says grants nothing has no finding.
+  const gives = (v: string) =>
+    v === '*' ||
+    analyzeRules([{ apiGroups: [group], resources: [resource], verbs: [v] }], 'cluster').length > 0;
+  return verbs.filter(v => !namesExclude(rule, resource, v) && gives(v));
 }
 
 function grantOf(
@@ -141,8 +148,9 @@ function grantOf(
     written.set(narrowed, rule);
   }
   if (!written.size) return null;
+  // W6: not the combinations, nor what describes how a whole rule is written.
   const findings = analyzeRules([...written.keys()], scope)
-    .filter(f => !/^C/.test(f.id))
+    .filter(f => !/^C/.test(f.id) && f.id !== 'R15')
     .map(f => ({ ...f, rules: f.rules.map(r => written.get(r)!) }));
   return {
     binding,
@@ -166,18 +174,29 @@ export function whoCan(
   }: { isListed?: (cluster?: string) => boolean; clusters?: string[] } = {}
 ): AccessResult {
   const found = new Map<string, { subject: Subject; cluster?: string; grants: AccessGrant[] }>();
-  const partial = new Set<string>();
+  const missing = new Map<string, PrincipalBinding[]>();
+  const custom = new Set<string>();
   const unresolved: PrincipalBinding[] = [];
   const keyOf = (cluster: string | undefined, s: Subject) =>
     JSON.stringify([cluster, s.kind, s.name, s.namespace]);
 
   for (const binding of bindings) {
+    // F1 looks at every binding that names a subject, not only those that answer.
+    if (!binding.builtIn) {
+      for (const s of binding.subjects ?? []) {
+        const who = identify(s, binding);
+        if (who) custom.add(keyOf(binding.cluster, who));
+      }
+    }
     if (!reaches(binding, query)) continue;
     const role = resolveRoleRef(binding, index);
     const subjects = (binding.subjects ?? []).flatMap(s => identify(s, binding) ?? []);
     if (!role) {
       unresolved.push(binding);
-      subjects.forEach(s => partial.add(keyOf(binding.cluster, s)));
+      for (const s of subjects) {
+        const key = keyOf(binding.cluster, s);
+        missing.set(key, [...(missing.get(key) ?? []), binding]);
+      }
       continue;
     }
     const grant = grantOf(binding, role, query);
@@ -212,11 +231,12 @@ export function whoCan(
       grants,
       ownFindings,
       verbs: masters ? [query.verb ?? '*'] : sortVerbs(grants.flatMap(g => g.verbs)),
-      builtIn: grants.every(g => g.binding.builtIn),
+      builtIn: !custom.has(key),
+      missing: missing.get(key) ?? [],
       rating: {
         level: highestLevel(findings),
         findings,
-        complete: isListed(cluster) && !partial.has(key),
+        complete: isListed(cluster) && !missing.has(key),
       },
     };
   });

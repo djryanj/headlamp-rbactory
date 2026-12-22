@@ -117,7 +117,7 @@ describe('W2 scope', () => {
     const all = [role('r', [rule('namespaces', '*')])];
     const b = [bind('r', [user('in-a')], 'a'), bind('r', [user('in-b')], 'b')];
     expect(answer(all, b, { resource: 'namespaces', name: 'a' })).toEqual([
-      'in-a get,update,patch,delete',
+      'in-a get,watch,update,patch,delete',
     ]);
   });
 
@@ -234,5 +234,38 @@ describe('W7 what could not be read', () => {
       { isListed: () => false }
     );
     expect(result.entries.every(e => !e.rating.complete)).toBe(true);
+  });
+});
+
+describe('what a row claims', () => {
+  it('F1 is built-in only if every binding naming the subject is', () => {
+    const roles = [role('pods', [rule('pods', 'get')]), role('r', [rule('secrets', 'get')])];
+    const bindings = [{ ...bind('pods', [user('ann')]), builtIn: true }, bind('r', [user('ann')])];
+    const [entry] = ask(roles, bindings, { resource: 'pods' }).entries.filter(
+      e => e.name === 'ann'
+    );
+    expect(entry.builtIn).toBe(false);
+  });
+
+  it('W5 leaves out verbs that grant nothing', () => {
+    const roles = [
+      role('inert', [rule('secrets', 'impersonate:* impersonate-on:* impersonate:serviceaccount')]),
+    ];
+    expect(answer(roles, [bind('inert', [user('ann')])], {})).toEqual([]);
+  });
+
+  it('W6 does not report how the rule is written', () => {
+    const roles = [role('r', [rule('configmaps', '*')])];
+    const ids = findingIds(
+      ask(roles, [bind('r', [user('ann')])], { resource: 'configmaps' }),
+      'ann'
+    );
+    expect(ids.join()).not.toContain('R15');
+  });
+
+  it('W7 keeps, for each subject, the bindings it could not follow', () => {
+    const gone = bind('gone', [user('ann')]);
+    const result = ask([role('r', [rule('secrets', 'get')])], [bind('r', [user('ann')]), gone], {});
+    expect(result.entries.find(e => e.name === 'ann')!.missing).toEqual([gone]);
   });
 });

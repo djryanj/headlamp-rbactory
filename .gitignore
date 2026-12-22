@@ -14,3 +14,6 @@ storybook-static/
 
 # Editor
 .idea/
+
+# Left behind by `npm run i18n` when strings are removed
+locales/*/translation_old.json

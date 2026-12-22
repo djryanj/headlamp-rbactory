@@ -219,6 +219,14 @@ describe('PrincipalsPage', () => {
     expect(screen.getByRole('row', { name: /bob/ })).toHaveTextContent('Unknown');
   });
 
+  it('E6 marks a cluster limited to some namespaces as incomplete', () => {
+    selected = ['c'];
+    allowed = { c: ['demo'] };
+    render(<PrincipalsPage />);
+    expect(screen.getByRole('alert')).toHaveTextContent('only the namespaces demo');
+    expect(annRow()).toHaveTextContent('At least');
+  });
+
   it('waits until every list has answered', () => {
     lists.Role = { items: null, errors: null };
     render(<PrincipalsPage />);

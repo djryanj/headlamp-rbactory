@@ -75,6 +75,12 @@ export function useRbacData(): RbacData {
     .join(', ');
   const several = selected.length > 1;
   const selection = selected.join(',');
+  // E6: with allowed namespaces set, Headlamp lists nothing outside them.
+  const limits = selected.flatMap(c => {
+    const namespaces = K8s.cluster.getAllowedNamespaces(c);
+    return namespaces.length ? [{ cluster: c, namespaces }] : [];
+  });
+  const limited = limits.map(l => l.cluster).join(',');
 
   const data = React.useMemo(() => {
     const notReady = new Set(waiting.split(', '));
@@ -90,7 +96,9 @@ export function useRbacData(): RbacData {
       ),
       clusters: selection.split(',').filter(c => c && !notReady.has(c)),
       // A failure that no cluster can be blamed for counts against all of them.
-      isListed: (cluster?: string) => !(cluster && refused ? incomplete.has(cluster) : unreadable),
+      isListed: (cluster?: string) =>
+        !(cluster && limited.split(',').includes(cluster)) &&
+        !(cluster && refused ? incomplete.has(cluster) : unreadable),
     };
   }, [
     roles,
@@ -101,6 +109,7 @@ export function useRbacData(): RbacData {
     refused,
     unreadable,
     selection,
+    limited,
   ]);
 
   const notices = (
@@ -110,6 +119,14 @@ export function useRbacData(): RbacData {
           {t('Still loading {{clusters}}', { clusters: waiting })}
         </Alert>
       )}
+      {limits.map(({ cluster, namespaces }) => (
+        <Alert key={cluster} severity="warning">
+          {t(
+            'In {{cluster}}, only the namespaces {{namespaces}} are read, so ratings there may be too low',
+            { cluster, namespaces: namespaces.join(', ') }
+          )}
+        </Alert>
+      ))}
       {unreadable && (
         <Alert severity="warning">
           {several && refused

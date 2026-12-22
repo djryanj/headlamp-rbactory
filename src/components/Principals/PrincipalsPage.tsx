@@ -44,7 +44,8 @@ export default function PrincipalsPage() {
   const { t } = useTranslation();
   const { scope } = useRiskText();
   const missingRoles = useMissingRoles();
-  const [explained, setExplained] = React.useState<Principal | null>(null);
+  // Which principal is explained, not a copy of it, so that the dialog follows updates.
+  const [explainedKey, setExplained] = React.useState<string | null>(null);
   const [hideBuiltIn, setHideBuiltIn] = React.useState(false);
   const titleId = React.useId();
   const { index, bindings, clusters, loading, isListed, notices } = useRbacData();
@@ -77,6 +78,9 @@ export default function PrincipalsPage() {
       ? t('Could not read {{roles}}, so this rating may be too low', { roles })
       : undefined;
   };
+
+  const keyOf = (p: Principal) => JSON.stringify([p.cluster, p.kind, p.namespace, p.name]);
+  const explained = principals.find(p => keyOf(p) === explainedKey);
 
   const columns = [
     { header: t('Kind'), gridTemplate: 'min-content', accessorFn: (p: Principal) => p.kind },
@@ -153,7 +157,7 @@ export default function PrincipalsPage() {
           <Button
             size="small"
             aria-label={t('Why is {{name}} rated this way', { name: row.original.name })}
-            onClick={() => setExplained(row.original)}
+            onClick={() => setExplained(keyOf(row.original))}
           >
             {t('Why?')}
           </Button>

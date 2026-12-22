@@ -383,7 +383,8 @@ describe('second review', () => {
   it('C1 needs a way to choose the role', () => {
     expect(has([bind(), bindings('update', 'rolebindings')], 'C1')).toBe(false);
     expect(has([bind(), bindings('patch')], 'C1')).toBe(true);
-    expect(has([bind(), bindings('patch', 'clusterrolebindings', 'other')], 'C1')).toBe(false);
+    // D7: any named ClusterRoleBinding may be one that grants cluster-admin.
+    expect(has([bind(), bindings('patch', 'clusterrolebindings', 'other')], 'C1')).toBe(true);
     expect(has([rule(RBAC, 'roles', 'bind'), bindings('create', 'rolebindings')], 'C1')).toBe(
       false
     );
@@ -475,5 +476,25 @@ describe('R02 needs a verb that a proxied request can have', () => {
   it.each(['impersonate:arbitrary-node', 'bind', 'deletecollection'])('not %s', verb => {
     const rules = [rule('*', '*', verb)];
     expect(analyzeRules(rules, 'cluster').map(f => f.id)).not.toContain('R02');
+  });
+});
+
+describe('R03 and S2, as the API server behaves', () => {
+  const impersonate = (resource: string) =>
+    analyzeRules(
+      [{ ...core(resource, 'impersonate'), resourceNames: ['system:masters'] }],
+      'cluster'
+    ).find(f => f.id === 'R03')!.level;
+
+  it('R03 treats only the group system:masters as special', () => {
+    expect(impersonate('groups')).toBe('critical-destructive');
+    expect(impersonate('users')).toBe('high');
+  });
+
+  it('S2 lets a RoleBinding watch its own Namespace', () => {
+    expect(analyzeRules([core('namespaces', 'watch')], 'namespace').map(f => f.id)).toEqual([
+      'R22',
+    ]);
+    expect(analyzeRules([core('namespaces', 'list')], 'namespace')).toEqual([]);
   });
 });
