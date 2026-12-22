@@ -31,7 +31,8 @@ export interface RbacData {
   loading: boolean;
   /** Whether every list of a cluster could be read. */
   isListed: (cluster?: string) => boolean;
-  /** What is still loading or could not be read. */
+  /** What is still loading or could not be read, in words. */
+  gaps: string[];
   notices: React.ReactNode;
 }
 
@@ -112,35 +113,44 @@ export function useRbacData(): RbacData {
     limited,
   ]);
 
+  const stillLoading =
+    !loading && waiting ? t('Still loading {{clusters}}', { clusters: waiting }) : '';
+  const narrowed = limits.map(({ cluster, namespaces }) =>
+    t(
+      'In {{cluster}}, only the namespaces {{namespaces}} are read, so ratings there may be too low',
+      {
+        cluster,
+        namespaces: namespaces.join(', '),
+      }
+    )
+  );
+  let notListed = '';
+  if (unreadable) {
+    notListed =
+      several && refused
+        ? t('Could not list {{kinds}} in {{clusters}}, so ratings there may be too low', {
+            kinds: unreadable,
+            clusters: refused,
+          })
+        : t('Could not list {{kinds}}, so this page may be incomplete', { kinds: unreadable });
+  }
+  const warnings = [...narrowed, notListed].filter(Boolean);
+  const gaps = [stillLoading, ...warnings].filter(Boolean);
+
   const notices = (
     <>
-      {!loading && waiting && (
+      {stillLoading && (
         <Alert severity="info" role="status">
-          {t('Still loading {{clusters}}', { clusters: waiting })}
+          {stillLoading}
         </Alert>
       )}
-      {limits.map(({ cluster, namespaces }) => (
-        <Alert key={cluster} severity="warning">
-          {t(
-            'In {{cluster}}, only the namespaces {{namespaces}} are read, so ratings there may be too low',
-            { cluster, namespaces: namespaces.join(', ') }
-          )}
+      {warnings.map(warning => (
+        <Alert key={warning} severity="warning">
+          {warning}
         </Alert>
       ))}
-      {unreadable && (
-        <Alert severity="warning">
-          {several && refused
-            ? t('Could not list {{kinds}} in {{clusters}}, so ratings there may be too low', {
-                kinds: unreadable,
-                clusters: refused,
-              })
-            : t('Could not list {{kinds}}, so this page may be incomplete', {
-                kinds: unreadable,
-              })}
-        </Alert>
-      )}
     </>
   );
 
-  return { ...data, loading, notices };
+  return { ...data, loading, gaps, notices };
 }

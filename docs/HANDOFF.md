@@ -44,7 +44,7 @@ Then open http://localhost:4466/c/kind-rbactory/roles.
 
 Branch `spike/headlamp-port`; `git log --oneline` shows the history.
 
-- The security analysis follows `docs/security-analysis-rules.md`, not the original tool, which is broken. Rule data is in `src/rbac/analysis/catalogue.ts`, evaluation in `analyze.ts`, principals in `src/rbac/graph/principals.ts`, "who can" in `whoCan.ts`.
+- The security analysis follows `docs/security-analysis-rules.md`, not the original tool, which is broken. Rule data is in `src/rbac/analysis/catalogue.ts`, evaluation in `analyze.ts`, principals in `src/rbac/graph/principals.ts`, "who can" in `whoCan.ts`, reports in `src/rbac/report/` (rules section 12).
 - Views: Risk and Origin columns on the Roles and Role Bindings tables, a "Security findings" details section, a Principals page (F5) and an Access audit page (F7), both `spike`.
 - `docs/parity/FEATURES.md` is the matrix; `node scripts/parity-summary.mjs` counts statuses. `docs/parity/WORKLOG.md` is the log. Update both with every change.
 - `.local/headlamp-issue.md` is the upstream issue draft and `.local/screenshots/` has screenshots (both gitignored).

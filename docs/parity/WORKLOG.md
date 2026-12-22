@@ -275,3 +275,13 @@ A reviewer with no context reported these, and all are fixed, with tests:
 It also showed that `compare-rules.mjs` passed with four serious faults planted at once: it checked only that the subject appeared in a "who can" answer, never checked R15, compared IDs without the resources and verbs behind them, and had one user with one binding per case. It now uses users, groups and ServiceAccounts with up to two bindings, goes through `listPrincipals`, and checks verbs, coverage, R15 and three namespaces. Each of the four faults is now caught. Default cases per seed went from 600 to 200, because each costs more. Levels are still not compared.
 
 Not fixed: custom cluster-scoped resources are taken as namespaced (S5), so Access audit can list RoleBinding subjects for them, and does not say so. A dropped watch in Headlamp might leave pages stale; not verified.
+
+## Reports (F16, F17)
+
+- The original had a YAML access report on its resource view; this log had missed it. Its report pasted names into YAML unescaped, and said nothing about what it could not read.
+- Two reports, specified in rules section 12: one for the question on the Access audit page, and one for every permission rated high or higher. Markdown for people, CSV for spreadsheets; both made in the browser with no new dependency.
+- The sensitive set is not a second list: it is the section 5 rows rated high or higher.
+- Extending the comparison to the report found that asking about `userextras/*` found nothing, because a rule written that way grants nothing. Fixed; this also affected typing it on the Access audit page.
+- A report of the whole cluster repeats `cluster-admin` holders in every part. Kept: it is true, and the summary table puts them first.
+- Built-in controllers hold many of these permissions, so a real cluster's sensitive report is long. There is no filter for built-in subjects in the file; CSV can be filtered in a spreadsheet, Markdown cannot.
+- Dependencies: none added. `tsconfig.json` now sets `resolveJsonModule`, to put the plugin's version in a report.

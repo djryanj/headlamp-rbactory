@@ -18,6 +18,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { download } from '../download';
 import AccessAuditPage from './AccessAuditPage';
 
 interface List {
@@ -28,6 +29,8 @@ let lists: Record<'Role' | 'ClusterRole' | 'RoleBinding' | 'ClusterRoleBinding',
 
 let selected: string[];
 let allowed: Record<string, string[]>;
+
+vi.mock('../download', () => ({ download: vi.fn() }));
 
 vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   useTranslation: () => ({
@@ -218,5 +221,45 @@ describe('AccessAuditPage', () => {
     await ask();
     expect(screen.getAllByRole('alert')[0]).toHaveTextContent('ClusterRoleBindings');
     expect(annRow()).toHaveTextContent('At least');
+  });
+});
+
+describe('AccessAuditPage reports', () => {
+  beforeEach(() => vi.mocked(download).mockClear());
+  const click = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+  const saved = () => vi.mocked(download).mock.calls[0];
+
+  it('offers the access report only once a resource is asked about', async () => {
+    render(<AccessAuditPage />);
+    expect(screen.getByRole('button', { name: 'Access report (Markdown)' })).toBeDisabled();
+    await userEvent.type(resource(), 'secrets');
+    await click('Access report (Markdown)');
+    const [file, content, type] = saved();
+    expect(file).toMatch(/^rbac-access-secrets-\d{4}-\d\d-\d\d\.md$/);
+    expect(type).toBe('text/markdown');
+    expect(content).toContain('User ann');
+  });
+
+  it('writes what it could not read into the file', async () => {
+    lists.ClusterRoleBinding = forbidden;
+    await ask();
+    await click('Access report (CSV)');
+    const [file, content, type] = saved();
+    expect([file.endsWith('.csv'), type]).toEqual([true, 'text/csv']);
+    expect(content).toContain('Could not list ClusterRoleBindings');
+  });
+
+  it('offers the sensitive-access report without a resource', async () => {
+    render(<AccessAuditPage />);
+    await click('Sensitive access report (Markdown)');
+    const [file, content] = saved();
+    expect(file).toMatch(/^rbac-sensitive-access-\d{4}-\d\d-\d\d\.md$/);
+    expect(content).toContain('R04 · Read Secrets');
+  });
+
+  it('offers no report while roles are still loading', () => {
+    lists.Role = { items: null, errors: null };
+    render(<AccessAuditPage />);
+    expect(screen.getByRole('button', { name: 'Sensitive access report (CSV)' })).toBeDisabled();
   });
 });

@@ -193,6 +193,20 @@ There are no thresholds on the number of subjects.
 | D6 | Should built-in roles and bindings be treated differently? | Rated like any other, and filterable (section 10) |
 | D7 | Which ClusterRoleBindings can be edited for C1? | Any: several can grant `cluster-admin` (kubeadm makes a second), and a rule does not show which do, so this over-reports rather than misses. RoleBindings are not counted, as none is sure to grant it |
 
+## 12. Reports
+
+A report is a file of answers from section 8 that can be kept or attached to a review. It is made in the browser; nothing is sent anywhere.
+
+| ID | Rule |
+|---|---|
+| X1 | An **access report** answers one question of section 8. A **sensitive-access report** answers the questions of X6 together. |
+| X2 | A report states the question, the clusters, when it was made and by which version. |
+| X3 | Everything that could not be read is written in the file: lists refused or still loading, clusters limited to some namespaces (E6), and bindings whose role is not available (W7). A report with any such gap says at the top that it may be incomplete. |
+| X4 | Each answer shows the subject, resource, verbs, level, rule IDs, and for each grant the binding, role, scope, object names and the PolicyRules behind it. |
+| X5 | A report says what it does not cover: it reads RBAC only, does not know who is in a group, and shows who **can** act, not who has. |
+| X6 | The sensitive set is every permission listed by a row of section 5 that is rated `high` or higher: R02 to R14, R16, and R25 to R27. It has one part per rule, and a subject is in a part only if it has that rule's finding there. R01 and R15 describe how a rule is written, and such rules appear through the permissions they give; combinations appear through their parts. A namespace can be given (W2). |
+| X7 | Text from the cluster is written so that it cannot become formatting, and in CSV cannot run as a formula. |
+
 ## Sources
 
 - [eval]: how the authorizer matches rules

@@ -61,6 +61,8 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 | F13 | Resource counts overview | BE `GET /counts` | | `todo` | |
 | F14 | Pagination (limit / offset) | BE query params `limit`, `offset` | | `drop` | Headlamp lists and watches with its own tables; revisit if large-cluster tests need it |
 | F15 | Collapsible lists, empty / loading states | FE `shared/CollapsibleList.tsx`, `RBACBrowser/components/EmptyState.tsx`, `LoadingState.tsx` | | `host` | Use Headlamp's `Loader`, `EmptyContent`, `SectionBox` |
+| F16 | Downloadable access report for a resource | FE `utils/yamlFormatters.ts` `formatAccessReportYAML`, `shared/ResourceAccessFooter.tsx` | `src/rbac/report/`, `src/components/AccessAudit/ReportButtons.tsx` | `spike` | Missed when this log was first written. Rules section 12. Markdown and CSV in place of YAML, with ratings, evidence and what could not be read. `report.test.ts`, `AccessAuditPage.test.tsx`; files downloaded from Headlamp on `kind`. Not carried over: copy to clipboard |
+| F17 | Sensitive-access report: every high or critical permission and who holds it | **Not in original** | `src/rbac/report/report.ts` `sensitiveReport` | `new` | Rules section 12 (X6); the set is derived from the section 5 table. `report.test.ts` by rule ID; `npm run check:rules` compares it with an API server |
 
 ## C. Security analysis UI
 

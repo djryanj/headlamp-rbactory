@@ -43,6 +43,8 @@ export interface AccessQuery {
   /** A subresource is written "pods/exec". */
   resource: string;
   verb?: string;
+  /** Several verbs at once: only these are counted, and `*` becomes those it covers. */
+  verbs?: string[];
   namespace?: string;
   name?: string;
 }
@@ -99,9 +101,17 @@ function reaches(binding: PrincipalBinding, { group, resource, namespace, name }
   return group === 'rbac.authorization.k8s.io' && resource === 'clusterroles';
 }
 
+/**
+ * The resources to look the findings up by. "userextras/*" stands for any extra key, but written in
+ * a rule it grants nothing, so the rule's own matching resources stand in for it.
+ */
+const lookedUp = (rule: PolicyRule, resource: string) =>
+  resource.endsWith('/*') ? rule.resources!.filter(r => resourceMatches(r, resource)) : [resource];
+
 /** W1 to W3: the verbs one rule gives on the resource, through this binding. */
 function verbsOf(rule: PolicyRule, binding: PrincipalBinding, query: AccessQuery): string[] {
-  const { group, resource, verb } = query;
+  const { group, resource } = query;
+  const wanted = query.verbs ?? (query.verb ? [query.verb] : undefined);
   if (!rule.apiGroups?.some(g => groupMatches(g, group))) return [];
   if (!rule.resources?.some(r => resourceMatches(r, resource))) return [];
   const scoped = binding.kind === 'RoleBinding' && isClusterScoped(group, resource);
@@ -110,7 +120,7 @@ function verbsOf(rule: PolicyRule, binding: PrincipalBinding, query: AccessQuery
   if (name && isNamed(rule) && !rule.resourceNames!.includes(name)) return [];
 
   let verbs = rule.verbs ?? [];
-  if (verb) verbs = verbs.some(v => verbMatches(v, verb)) ? [verb] : [];
+  if (wanted) verbs = wanted.filter(w => verbs.some(v => verbMatches(v, w)));
   if (scoped) {
     const effective = (v: string) => effectiveInNamespace(group, resource, v);
     verbs = verbs
@@ -120,7 +130,10 @@ function verbsOf(rule: PolicyRule, binding: PrincipalBinding, query: AccessQuery
   // W5: a verb that section 2 says grants nothing has no finding.
   const gives = (v: string) =>
     v === '*' ||
-    analyzeRules([{ apiGroups: [group], resources: [resource], verbs: [v] }], 'cluster').length > 0;
+    analyzeRules(
+      [{ apiGroups: [group], resources: lookedUp(rule, resource), verbs: [v] }],
+      'cluster'
+    ).length > 0;
   return verbs.filter(v => !namesExclude(rule, resource, v) && gives(v));
 }
 
@@ -141,7 +154,7 @@ function grantOf(
     else unnamed = true;
     const narrowed: PolicyRule = {
       apiGroups: [query.group],
-      resources: [query.resource],
+      resources: lookedUp(rule, query.resource),
       verbs,
       ...(isNamed(rule) && { resourceNames: rule.resourceNames }),
     };
@@ -230,7 +243,7 @@ export function whoCan(
       cluster,
       grants,
       ownFindings,
-      verbs: masters ? [query.verb ?? '*'] : sortVerbs(grants.flatMap(g => g.verbs)),
+      verbs: masters ? query.verbs ?? [query.verb ?? '*'] : sortVerbs(grants.flatMap(g => g.verbs)),
       builtIn: !custom.has(key),
       missing: missing.get(key) ?? [],
       rating: {

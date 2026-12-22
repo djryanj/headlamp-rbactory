@@ -31,12 +31,13 @@ import {
 } from '@mui/material';
 import React from 'react';
 import { grantsNothing, isClusterScoped } from '../../rbac/analysis/catalogue';
-import { AccessEntry, whoCan } from '../../rbac/graph/whoCan';
+import { AccessEntry, AccessQuery, whoCan } from '../../rbac/graph/whoCan';
 import RiskBadge from '../RiskBadge/RiskBadge';
 import { ratingLabel, ratingRank } from '../RiskBadge/riskColumn';
 import { useRiskText } from '../RiskBadge/useRiskText';
 import FindingList from '../SecurityFindings/FindingList';
 import { useRbacData } from '../useRbacData';
+import ReportButtons from './ReportButtons';
 
 const VERBS = ['get', 'list', 'watch', 'create', 'update', 'patch', 'delete', 'deletecollection'];
 
@@ -106,7 +107,7 @@ function AccessFindings({ entry, note }: { entry: AccessEntry; note?: string }) 
 export default function AccessAuditPage() {
   const { t } = useTranslation();
   const { scope } = useRiskText();
-  const { index, bindings, clusters, loading, isListed, notices } = useRbacData();
+  const { index, bindings, clusters, loading, isListed, gaps, notices } = useRbacData();
   const [resource, setResource] = React.useState('');
   const [group, setGroup] = React.useState('');
   const [verb, setVerb] = React.useState('');
@@ -134,23 +135,22 @@ export default function AccessAuditPage() {
   const inNamespace = clusterScoped ? '' : namespace.trim();
   const named = name.trim();
 
-  const answer = React.useMemo(
+  const query = React.useMemo<AccessQuery | null>(
     () =>
       asked
-        ? whoCan(
-            bindings,
-            index,
-            {
-              group: inGroup,
-              resource: asked,
-              verb: verb || undefined,
-              namespace: inNamespace || undefined,
-              name: named || undefined,
-            },
-            { clusters, isListed }
-          )
+        ? {
+            group: inGroup,
+            resource: asked,
+            verb: verb || undefined,
+            namespace: inNamespace || undefined,
+            name: named || undefined,
+          }
         : null,
-    [bindings, index, clusters, isListed, asked, inGroup, verb, inNamespace, named]
+    [asked, inGroup, verb, inNamespace, named]
+  );
+  const answer = React.useMemo(
+    () => (query ? whoCan(bindings, index, query, { clusters, isListed }) : null),
+    [bindings, index, clusters, isListed, query]
   );
 
   /** W3: a "*" whose every source names objects does not include create or deletecollection. */
@@ -160,6 +160,7 @@ export default function AccessAuditPage() {
     const any = limited ? t('any verb except create and deletecollection') : t('any verb (*)');
     return e.verbs.map(v => (v === '*' ? any : v)).join(', ');
   };
+
   const severalClusters = new Set(answer?.entries.map(e => e.cluster)).size > 1;
   const scopesOf = (e: AccessEntry) =>
     [...new Set(e.grants.length ? e.grants.map(g => scope(g.namespace)) : [scope(undefined)])].join(
@@ -343,6 +344,12 @@ export default function AccessAuditPage() {
           )}
         </Alert>
       )}
+      <ReportButtons
+        source={{ index, bindings, clusters, isListed, gaps }}
+        query={query}
+        namespace={inNamespace || undefined}
+        disabled={loading}
+      />
       {loading ? (
         <Loader title={t('Loading roles and bindings')} />
       ) : answer ? (
