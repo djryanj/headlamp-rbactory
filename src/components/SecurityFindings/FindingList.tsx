@@ -35,6 +35,8 @@ export default function FindingList({ label, findings }: { label: string; findin
         {findings.map(finding => {
           const [title, reason] = rules[finding.id];
           const permissions = Object.entries(finding.permissions);
+          // R24 lists URL paths, the others resources.
+          const anything = finding.id === 'R24' ? t('any URL path (*)') : t('any resource (*)');
           return (
             <Box
               component="li"
@@ -59,7 +61,7 @@ export default function FindingList({ label, findings }: { label: string; findin
                   {permissions.map(([resource, verbs]) => (
                     <Box key={resource} sx={{ display: 'flex', gap: 2 }}>
                       <Box component="dt" sx={{ minWidth: '12em', fontWeight: 'bold' }}>
-                        {resource === '*' ? t('any resource (*)') : resource}
+                        {resource === '*' ? anything : resource}
                       </Box>{' '}
                       <Box component="dd" sx={{ m: 0 }}>
                         {verbs.map(v => (v === '*' ? t('any verb (*)') : v)).join(', ')}

@@ -100,8 +100,12 @@ export function useRiskText() {
       t('Every ServiceAccount of the cluster or of a namespace gets these permissions'),
     ],
     B04: [
-      t('Superuser group'),
-      t('Members bypass RBAC entirely, everywhere, whatever this binding says'),
+      t('Superuser group, bypasses RBAC'),
+      // The group name holds ':', which a translation key cannot.
+      t(
+        'Kubernetes lets members of {{group}} do anything without checking RBAC, so removing or changing bindings does not limit them',
+        { group: 'system:masters' }
+      ),
     ],
     B06: [
       t('Literal * in a subject name'),

@@ -79,6 +79,8 @@ const object = (kind: string, name: string, namespace: string | undefined, rest:
   ...rest,
 });
 const subjects = [{ kind: 'User', name: 'ann' }];
+// system:masters is always listed too (P6).
+const annRow = () => screen.getByRole('row', { name: /ann/ });
 
 beforeEach(() => {
   lists = {
@@ -99,7 +101,7 @@ afterEach(cleanup);
 describe('PrincipalsPage', () => {
   it('shows each subject with its bindings, roles and risk', () => {
     render(<PrincipalsPage />);
-    const row = screen.getByRole('row');
+    const row = annRow();
     expect(row).toHaveTextContent('User');
     expect(row).toHaveTextContent('ann');
     expect(within(row).getByRole('link', { name: 'demo/secrets' })).toHaveAttribute(
@@ -135,7 +137,7 @@ describe('PrincipalsPage', () => {
       subjects: [{ kind: 'Group', name: 'system:x' }],
     });
     render(<PrincipalsPage />);
-    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(screen.getAllByRole('row')).toHaveLength(3);
     await userEvent.click(screen.getByRole('checkbox', { name: 'Hide built-in' }));
     expect(screen.getAllByRole('row')).toHaveLength(1);
     expect(screen.getByRole('row')).toHaveTextContent('ann');
@@ -153,6 +155,6 @@ describe('PrincipalsPage', () => {
     render(<PrincipalsPage />);
     expect(screen.getByRole('alert')).toHaveTextContent('Roles, ClusterRoleBindings');
     // ann is in system:authenticated, and nothing is known about the role.
-    expect(screen.getByRole('row')).toHaveTextContent('Unknown');
+    expect(annRow()).toHaveTextContent('Unknown');
   });
 });

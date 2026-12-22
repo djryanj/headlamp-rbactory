@@ -98,6 +98,12 @@ describe('SecuritySection', () => {
     expect(screen.getAllByRole('row')[1]).toHaveTextContent('/logs/*');
   });
 
+  it('calls a "*" non-resource URL a URL, not a resource', () => {
+    render(role({ rules: [{ nonResourceURLs: ['*'], verbs: ['*'] }] }));
+    expect(finding('R24')).toHaveTextContent('any URL path (*)');
+    expect(finding('R24')).not.toHaveTextContent('any resource');
+  });
+
   it('spells out a wildcard', () => {
     render(role({ rules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }] }));
     expect(finding('R01')).toHaveTextContent(/any resource \(\*\)\s*any verb \(\*\)/);
@@ -142,6 +148,7 @@ describe('PrincipalFindings', () => {
       kind: 'User',
       name: 'ann',
       grants,
+      ownFindings: [],
       combinations: [],
       rating: { complete: true },
       ...extra,
@@ -166,6 +173,24 @@ describe('PrincipalFindings', () => {
     screen.getByRole('list', {
       name: 'From ClusterRole b, by binding b-binding, in namespace demo, through group system:authenticated',
     });
+  });
+
+  it('P6 says the rating comes from the group itself, not from a role or binding', () => {
+    const b04 = {
+      id: 'B04',
+      level: 'critical-destructive',
+      namedOnly: false,
+      permissions: {},
+      rules: [],
+      subjects: ['Group:system:masters'],
+    };
+    render(<PrincipalFindings principal={principal([], { ownFindings: [b04] })} />);
+    const list = screen.getByRole('list', {
+      name: 'From the group itself, not from any role or binding',
+    });
+    expect(list).toHaveTextContent('without checking RBAC');
+    expect(list).toHaveTextContent('removing or changing bindings does not limit them');
+    expect(screen.queryByText(/No findings/)).not.toBeInTheDocument();
   });
 
   it('shows combinations, and says when a role is missing', () => {

@@ -22,6 +22,8 @@ import {
   highestLevel,
   Scope,
   sortFindings,
+  SUPERUSER_GROUP,
+  superuserFinding,
 } from '../analysis/analyze';
 import type { BindingLike, Finding, PolicyRule, Rating, Subject } from '../types';
 import { IndexedRole, resolveRoleRef, RoleIndex } from './roleRef';
@@ -58,6 +60,8 @@ export interface Principal extends Subject {
   /** The bindings that name it. */
   bindings: PrincipalBinding[];
   grants: Grant[];
+  /** P6: findings about the principal itself, whatever it is bound to. */
+  ownFindings: Finding[];
   combinations: Combination[];
   builtIn: boolean;
   rating: Rating;
@@ -156,6 +160,14 @@ export function listPrincipals(
     }
   }
 
+  // P6: list the superuser group in every cluster, bound or not.
+  const clusters = new Set(bindings.map(b => b.cluster));
+  for (const cluster of clusters.size ? clusters : [undefined]) {
+    const subject = { kind: 'Group', name: SUPERUSER_GROUP };
+    const key = JSON.stringify([cluster, subject.kind, subject.name, undefined]);
+    if (!named.has(key)) named.set(key, { subject, cluster, bindings: new Set() });
+  }
+
   // Every principal in a group shares these, so work each out once.
   const resolved = new Map<PrincipalBinding, Omit<Grant, 'via'>>();
   const grantOf = (binding: PrincipalBinding) => {
@@ -188,7 +200,10 @@ export function listPrincipals(
       }
     }
     const combinations = combine(grants);
+    const superuser = subject.kind === 'Group' && subject.name === SUPERUSER_GROUP;
+    const ownFindings = superuser ? [superuserFinding()] : [];
     const findings = strongest([
+      ...ownFindings,
       ...grants.flatMap(g => g.findings),
       ...combinations.flatMap(c => c.findings),
     ]);
@@ -197,6 +212,7 @@ export function listPrincipals(
       cluster,
       bindings: [...own],
       grants,
+      ownFindings,
       combinations,
       builtIn: [...own].every(b => b.builtIn),
       rating: {

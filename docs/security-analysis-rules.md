@@ -123,7 +123,7 @@ A binding reports the role's findings as they apply in the binding's scope, and 
 | B01 | Anyone, without signing in | Group `system:unauthenticated` or User `system:anonymous` | Role significant: at least `high`. Otherwise `low` |
 | B02 | Every signed-in user | Group `system:authenticated` | Role significant: at least `high`. Otherwise `low` |
 | B03 | Every ServiceAccount, or every one in a namespace | Group `system:serviceaccounts` or `system:serviceaccounts:<namespace>` | Role significant: at least `high`. Otherwise `low` |
-| B04 | Superuser group | Group `system:masters` | `critical-destructive`: members bypass RBAC entirely, everywhere, whatever this binding says ([guidance][g-masters]) |
+| B04 | Superuser group | Group `system:masters` | `critical-destructive`: the API server lets members do anything without consulting RBAC, so no binding, and no removal of one, changes this ([guidance][g-masters]). Also applies to the group as a principal (P6) |
 | B06 | Literal `*` in a subject name | | `low`, "probably a mistake": names are compared literally, so it is not a wildcard ([source][subjects]) |
 | B07 | Role not available | The role does not exist or cannot be read | B01 to B03 are `low`. The rating is **unknown** without findings, else "at least" the highest one |
 
@@ -138,6 +138,7 @@ B05 is withdrawn: it could not change a rating. There is no finding for the name
 | P3 | A ServiceAccount is identified by namespace and name. A User subject named `system:serviceaccount:<namespace>:<name>` is that same ServiceAccount. A RoleBinding subject without a namespace means the binding's namespace; in a ClusterRoleBinding it matches nothing ([source][subjects]). Users and groups have no namespace. |
 | P4 | Scope is kept per grant. Permissions from different namespaces are not merged, and combinations (5.5) need their parts in an overlapping scope. |
 | P5 | The rating is the highest finding. If any applying role is unavailable, the rating is shown as "at least" that level, or **unknown** if there are no findings. |
+| P6 | `system:masters` is always listed as a principal, with B04, even when no binding names it. The reason shown must say that the rating comes from the group itself and not from a role or binding. |
 
 ## 8. Who can access a resource
 

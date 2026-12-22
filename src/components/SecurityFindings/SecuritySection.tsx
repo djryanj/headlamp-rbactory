@@ -95,7 +95,7 @@ function BindingFindings({ binding: object }: { binding: BindingObject }) {
 export function PrincipalFindings({ principal }: { principal: Principal }) {
   const { t } = useTranslation();
   const { scope } = useRiskText();
-  const { grants, combinations, rating } = principal;
+  const { grants, ownFindings, combinations, rating } = principal;
   const found = grants.filter(g => g.findings.length);
 
   return (
@@ -104,6 +104,12 @@ export function PrincipalFindings({ principal }: { principal: Principal }) {
         <Alert severity="warning">
           {t('Not everything could be read, so this rating may be too low')}
         </Alert>
+      )}
+      {ownFindings.length > 0 && (
+        <FindingList
+          label={t('From the group itself, not from any role or binding')}
+          findings={ownFindings}
+        />
       )}
       {combinations.map(({ namespace, findings }) => (
         <FindingList
@@ -137,7 +143,7 @@ export function PrincipalFindings({ principal }: { principal: Principal }) {
           />
         );
       })}
-      {rating.complete && !found.length && !combinations.length && <Empty />}
+      {rating.complete && !ownFindings.length && !found.length && !combinations.length && <Empty />}
     </>
   );
 }

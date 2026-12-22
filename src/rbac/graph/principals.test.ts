@@ -69,6 +69,9 @@ const principal = (bindings: PrincipalBinding[], name: string) => {
   expect(found).toHaveLength(1);
   return found[0];
 };
+/** The principals that bindings name, without the one P6 always adds. */
+const named = (bindings: PrincipalBinding[]) =>
+  listPrincipals(bindings, index).filter(p => p.name !== 'system:masters');
 const ids = (p: ReturnType<typeof principal>) => p.rating.findings.map(f => f.id);
 
 describe('listPrincipals', () => {
@@ -114,7 +117,7 @@ describe('listPrincipals', () => {
 
   it('P3 defaults a namespace in a RoleBinding and matches nothing without one', () => {
     expect(principal([bind('view', [sa('a')], 'demo')], 'a').namespace).toBe('demo');
-    expect(listPrincipals([bind('view', [sa('a')])], index)).toEqual([]);
+    expect(named([bind('view', [sa('a')])])).toEqual([]);
   });
 
   it('P4 combines cluster-wide and namespaced grants, but not two namespaces', () => {
@@ -157,14 +160,31 @@ describe('listPrincipals', () => {
     expect(principal([builtIn, bind('delete', [user('ann')])], 'ann').builtIn).toBe(false);
   });
 
+  it('P6 lists system:masters as critical even when nothing binds it', () => {
+    const p = principal([], 'system:masters');
+    expect(p).toMatchObject({ kind: 'Group', bindings: [], builtIn: true });
+    expect(p.ownFindings).toMatchObject([{ id: 'B04', level: 'critical-destructive' }]);
+    expect(p.rating.level).toBe('critical-destructive');
+    expect(ids(p)).toEqual(['B04']);
+  });
+
+  it('P6 keeps B04 alongside what system:masters is bound to, once per cluster', () => {
+    const bindings = [
+      bind('view', [group('system:masters')], undefined, { cluster: 'x' }),
+      bind('view', [user('ann')], undefined, { cluster: 'y' }),
+    ];
+    const masters = listPrincipals(bindings, index).filter(p => p.name === 'system:masters');
+    expect(masters.map(p => [p.cluster, p.rating.level, p.grants.length])).toEqual([
+      ['x', 'critical-destructive', 1],
+      ['y', 'critical-destructive', 0],
+    ]);
+  });
+
   it('keeps clusters apart', () => {
-    const principals = listPrincipals(
-      [
-        bind('view', [user('ann')], undefined, { cluster: 'x' }),
-        bind('view', [user('ann')], undefined, { cluster: 'y' }),
-      ],
-      index
-    );
+    const principals = named([
+      bind('view', [user('ann')], undefined, { cluster: 'x' }),
+      bind('view', [user('ann')], undefined, { cluster: 'y' }),
+    ]);
     expect(principals.map(p => p.cluster)).toEqual(['x', 'y']);
   });
 
@@ -189,7 +209,7 @@ describe('listPrincipals', () => {
       })
     );
     const start = performance.now();
-    expect(listPrincipals(bindings, indexRoles(roles))).toHaveLength(1001);
+    expect(listPrincipals(bindings, indexRoles(roles))).toHaveLength(1002);
     expect(performance.now() - start).toBeLessThan(2000);
   });
 });

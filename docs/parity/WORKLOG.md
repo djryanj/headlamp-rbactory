@@ -179,3 +179,7 @@ A reviewer with no conversation context checked `src/` against `docs/security-an
 **Not implemented:** section 8 (who can access a resource, F7).
 
 **Not decided:** the principal page rates the `system:masters` group by its bindings; B04 is applied to bindings only, and section 7 does not say which is meant.
+
+## 2026-12-22: `system:masters` rated as a principal (P6)
+
+Settles the open point above (user approved). The group is listed on the Principals page whether or not anything binds it, rated by B04. The dialog puts that finding first, under "From the group itself, not from any role or binding", and the B04 reason now says that changing bindings does not limit its members, on bindings as well as on principals.

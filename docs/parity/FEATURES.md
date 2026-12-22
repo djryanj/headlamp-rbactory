@@ -40,7 +40,7 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 | L13 | Resource metadata and categories | FE `utils/resourceMetadata.ts`, `utils/clusterResourceTransformer.ts` | | `todo` | |
 | L14 | Common CRD catalogue | FE `utils/commonCRDs.ts` | | `todo` | Candidate to replace with live CRD discovery from the cluster |
 | L15 | Principal and relationship graph join (roles, bindings, subjects) | BE `internal/k8s/rbac_analyzer.go`, `rbac.go` | `src/rbac/graph/` | `spike` | Moves client-side; the Go service is dropped (D1). `listPrincipals` and `resolveRoleRef`, with `principals.test.ts`, `roleRef.test.ts`; implied groups, scope per grant and combinations (rules section 7); 5,000 bindings and 2,000 roles in under 2 s in the test. Resource-access join not done |
-| L16 | Security analysis from written rules: matching, scope, role, combination, binding and principal rules | replaces L1 to L4 | `src/rbac/analysis/analyze.ts`, `catalogue.ts`, `src/rbac/graph/principals.ts` | `new` | Spec: `docs/security-analysis-rules.md`. Tests named by rule ID in `analyze.test.ts` and `principals.test.ts`. Not yet re-reviewed independently |
+| L16 | Security analysis from written rules: matching, scope, role, combination, binding and principal rules | replaces L1 to L4 | `src/rbac/analysis/analyze.ts`, `catalogue.ts`, `src/rbac/graph/principals.ts` | `new` | Spec: `docs/security-analysis-rules.md`. Tests named by rule ID in `analyze.test.ts` and `principals.test.ts`; `system:masters` is always listed (P6). Not yet re-reviewed independently |
 
 ## B. Read and explore features
 

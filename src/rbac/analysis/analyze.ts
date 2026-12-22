@@ -315,6 +315,18 @@ export function rate(findings: readonly Finding[], complete = true): Rating {
 
 export const rateRole = (role: RoleLike): Rating => rate(analyzeRole(role));
 
+export const SUPERUSER_GROUP = 'system:masters';
+
+/** B04: it comes from the group itself, so there is no PolicyRule behind it. */
+export const superuserFinding = (): Finding => ({
+  id: 'B04',
+  level: 'critical-destructive',
+  namedOnly: false,
+  permissions: {},
+  rules: [],
+  subjects: [`Group:${SUPERUSER_GROUP}`],
+});
+
 export interface BindingAssessment {
   /** B01 to B06. */
   subjectFindings: Finding[];
@@ -332,7 +344,7 @@ const SUBJECT_RULES: [RuleId, (s: Subject) => boolean][] = [
   ],
   ['B02', s => s.kind === 'Group' && s.name === 'system:authenticated'],
   ['B03', s => s.kind === 'Group' && /^system:serviceaccounts(:|$)/.test(s.name)],
-  ['B04', s => s.kind === 'Group' && s.name === 'system:masters'],
+  ['B04', s => s.kind === 'Group' && s.name === SUPERUSER_GROUP],
   ['B06', s => s.name.includes('*')],
 ];
 
@@ -344,8 +356,8 @@ export function assessBinding(binding: BindingLike, role?: RoleLike): BindingAss
   const subjectFindings = SUBJECT_RULES.flatMap(([id, applies]): Finding[] => {
     const matched = (binding.subjects ?? []).filter(applies);
     if (!matched.length) return [];
-    const level =
-      id === 'B04' ? 'critical-destructive' : id !== 'B06' && significant ? 'high' : 'low';
+    if (id === 'B04') return [superuserFinding()];
+    const level = id !== 'B06' && significant ? 'high' : 'low';
     const subjects = matched.map(s => `${s.kind}:${s.name}`);
     return [{ id, level, namedOnly: false, permissions: {}, rules: [], subjects }];
   });
