@@ -81,3 +81,19 @@ Record failures and decisions, not just successes.
 `scripts/differential-analysis.mjs` imports the original TypeScript (it only needs type stripping, which Node 24 does) and the port, and compares them on real roles from `kind` and seeded random roles. 0 differences; all seven role issue types were exercised. Dropping `patch` from the RBAC modify verbs produced 1,372 differences, so the comparison does detect changes.
 
 **Status changes:** L1 and L5 `ported` to `parity`.
+
+## 2026-12-22: L2 binding analysis and risk on the Role Bindings table
+
+Tests first (red on missing modules), then the port. The differential script now covers bindings: 0 differences. It registers a resolve hook because the ports use extensionless imports.
+
+**Original behaviour preserved, may look odd:** cluster-admin is matched by `roleRef.name` alone, so a namespaced Role of that name is flagged too; `system:serviceaccounts` groups are not flagged; `system:basic-user` and other built-in bindings to `system:authenticated` rate "Critical (destructive)" although their roles are harmless.
+
+**Deviations (UI layer only, the analysis is unchanged)**
+- "Cluster-Wide Scope" is dropped for a RoleBinding to a ClusterRole, which grants only within its namespace.
+- A binding whose role is missing or unreadable, with no findings of its own, shows "Unknown", not "No findings".
+
+**Column design:** the role lists are loaded by the cells, which keep an index that sorting reads. Filtering is off for this column because the table caches filter values. Known limits: a sort applied before the roles load is not redone; roles are listed cluster-wide, so a user who may read roles only in some namespaces sees "Unknown" (not tried).
+
+**Verified:** in Headlamp with a ServiceAccount that can list bindings but not roles: affected rows show "Unknown". The first attempt was invalid because the demo's `demo-everyone-is-god` binding gave that account full access. MUI's info colours fail WCAG AA for "Medium" (3.86:1); it is now black on `info.light` (8:1 or better).
+
+**Status changes:** L2 `todo` to `parity`; L15 started (stays `todo`).

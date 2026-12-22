@@ -16,8 +16,7 @@
 
 import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { Chip, ChipProps, Tooltip } from '@mui/material';
-import type { RoleRisk } from '../../rbac/analysis/roleRisk';
-import type { SecurityLevel } from '../../rbac/types';
+import type { Risk, SecurityLevel } from '../../rbac/types';
 import { LEVEL_LABELS } from './levelLabels';
 
 const LEVEL_COLORS: Record<SecurityLevel, ChipProps['color']> = {
@@ -29,8 +28,14 @@ const LEVEL_COLORS: Record<SecurityLevel, ChipProps['color']> = {
   safe: 'success',
 };
 
-/** The highest risk level of a role, with its findings in a tooltip. */
-export default function RiskBadge({ risk }: { risk: RoleRisk }) {
+export interface RiskBadgeProps {
+  risk: Risk;
+  /** The role behind a binding could not be read, so the rating may be too low. */
+  roleMissing?: boolean;
+}
+
+/** The highest risk level of a role or binding, with its findings in a tooltip. */
+export default function RiskBadge({ risk, roleMissing }: RiskBadgeProps) {
   const { t } = useTranslation();
   // Literal t() calls so that string extraction finds them.
   const labels: Record<SecurityLevel, string> = {
@@ -49,24 +54,34 @@ export default function RiskBadge({ risk }: { risk: RoleRisk }) {
     'destructive-verbs': t('Destructive Permissions'),
     'rbac-modification': t('Privilege Escalation Risk'),
     'cluster-scope': t('Cluster-Wide Scope'),
+    'cluster-admin-binding': t('Cluster Admin Binding'),
+    'cluster-binding': t('Cluster-Wide Binding'),
+    'wildcard-subject': t('Wildcard Subject'),
+    'authenticated-group': t('All Authenticated Users'),
+    'unauthenticated-group': t('Unauthenticated Access'),
   };
+  const unknown = roleMissing && !risk.issues.length;
+  const lines = risk.issues.map(issue => titles[issue.details.type]);
+  if (roleMissing) lines.push(t('Role not found or not readable, so only the binding was checked'));
 
   const chip = (
     <Chip
       size="small"
-      color={LEVEL_COLORS[risk.level]}
-      label={labels[risk.level] || LEVEL_LABELS[risk.level]}
-      tabIndex={risk.issues.length ? 0 : undefined}
+      color={unknown ? 'default' : LEVEL_COLORS[risk.level]}
+      // MUI's own text colour on the info fill is below WCAG AA.
+      sx={risk.level === 'medium' ? { bgcolor: 'info.light', color: 'common.black' } : undefined}
+      label={unknown ? t('Unknown') : labels[risk.level] || LEVEL_LABELS[risk.level]}
+      tabIndex={lines.length ? 0 : undefined}
     />
   );
-  if (!risk.issues.length) return chip;
+  if (!lines.length) return chip;
 
   return (
     <Tooltip
       title={
         <ul style={{ margin: 0, paddingLeft: '1.2em' }}>
-          {risk.issues.map(issue => (
-            <li key={issue.details.type}>{titles[issue.details.type]}</li>
+          {lines.map(line => (
+            <li key={line}>{line}</li>
           ))}
         </ul>
       }

@@ -16,12 +16,11 @@
 
 import { summarizeRoleRisk } from '../../rbac/analysis/roleRisk';
 import { getLevelPriority } from '../../rbac/analysis/severity';
-import type { PolicyRule } from '../../rbac/types';
+import type { PolicyRule, SecurityLevel } from '../../rbac/types';
+import BindingRiskCell, { BindingObject, bindingRisk } from './BindingRiskCell';
 import { LEVEL_LABELS } from './levelLabels';
 import RiskBadge from './RiskBadge';
 
-/** Headlamp's table of both Roles and ClusterRoles. */
-const ROLES_TABLE_ID = 'headlamp-roles';
 const COLUMN_ID = 'rbactory-risk';
 
 /** The part of a Headlamp Role or ClusterRole object the column reads. */
@@ -32,19 +31,37 @@ interface RoleObject {
 
 const riskOf = (role: RoleObject) => summarizeRoleRisk({ kind: role.kind, rules: role.rules });
 
-const column = {
-  id: COLUMN_ID,
-  label: 'Risk',
-  gridTemplate: 'auto',
-  getValue: (role: RoleObject) => LEVEL_LABELS[riskOf(role).level],
-  sort: (a: RoleObject, b: RoleObject) =>
-    getLevelPriority(riskOf(a).level) - getLevelPriority(riskOf(b).level),
-  render: (role: RoleObject) => <RiskBadge risk={riskOf(role)} />,
+const base = { id: COLUMN_ID, label: 'Risk', gridTemplate: 'auto' };
+
+const byLevel =
+  <T,>(levelOf: (item: T) => SecurityLevel) =>
+  (a: T, b: T) =>
+    getLevelPriority(levelOf(a)) - getLevelPriority(levelOf(b));
+
+/** By Headlamp table id. */
+const COLUMNS: Record<string, object> = {
+  // Lists both Roles and ClusterRoles.
+  'headlamp-roles': {
+    ...base,
+    getValue: (role: RoleObject) => LEVEL_LABELS[riskOf(role).level],
+    sort: byLevel((role: RoleObject) => riskOf(role).level),
+    render: (role: RoleObject) => <RiskBadge risk={riskOf(role)} />,
+  },
+  // Lists both RoleBindings and ClusterRoleBindings.
+  'headlamp-rolebindings': {
+    ...base,
+    // The table caches filter values, which would be wrong until the roles have loaded.
+    disableFiltering: true,
+    getValue: (binding: BindingObject) => LEVEL_LABELS[bindingRisk(binding).risk.level],
+    sort: byLevel((binding: BindingObject) => bindingRisk(binding).risk.level),
+    render: (binding: BindingObject) => <BindingRiskCell binding={binding} />,
+  },
 };
 
-/** Table columns processor: adds the risk column to the roles table, before the age column. */
+/** Table columns processor: adds the risk column before the age column. */
 export function addRiskColumn<C>({ id, columns }: { id: string; columns: C[] }): C[] {
-  if (id !== ROLES_TABLE_ID) return columns;
+  const column = COLUMNS[id];
+  if (!column) return columns;
   const result = columns.filter(c => (c as { id?: string }).id !== COLUMN_ID);
   const age = result.findIndex(c => c === 'age');
   result.splice(age === -1 ? result.length : age, 0, column as C);

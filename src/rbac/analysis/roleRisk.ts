@@ -14,18 +14,15 @@
  * limitations under the License.
  */
 
-import type { RoleLike, SecurityIssue, SecurityLevel } from '../types';
+import type { Risk, RoleLike, SecurityIssue } from '../types';
 import { analyzeRoleSecurity } from './roleAnalysis';
 import { sortIssuesBySeverity } from './severity';
 
-export interface RoleRisk {
-  /** Highest severity among the issues, or 'safe' when there are none. */
-  level: SecurityLevel;
-  /** Highest severity first. */
-  issues: SecurityIssue[];
+export function riskOfIssues(found: SecurityIssue[]): Risk {
+  const issues = sortIssuesBySeverity(found);
+  return { level: issues[0]?.severity ?? 'safe', issues };
 }
 
-export function summarizeRoleRisk(role: RoleLike): RoleRisk {
-  const issues = sortIssuesBySeverity(analyzeRoleSecurity(role));
-  return { level: issues[0]?.severity ?? 'safe', issues };
+export function summarizeRoleRisk(role: RoleLike): Risk {
+  return riskOfIssues(analyzeRoleSecurity(role));
 }

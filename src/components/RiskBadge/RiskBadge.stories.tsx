@@ -38,3 +38,6 @@ export const WildcardVerbs = story([
 ]);
 export const ClusterWideReader = story([{ apiGroups: [''], resources: ['pods'], verbs: ['get'] }]);
 export const NoFindings = story([]);
+export const RoleMissing: StoryFn = () => (
+  <RiskBadge risk={{ level: 'safe', issues: [] }} roleMissing />
+);

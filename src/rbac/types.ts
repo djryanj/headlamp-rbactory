@@ -31,6 +31,19 @@ export interface RoleLike {
   rules?: PolicyRule[];
 }
 
+export interface Subject {
+  kind: string;
+  name: string;
+  namespace?: string;
+}
+
+/** The part of a RoleBinding or ClusterRoleBinding the analysis needs. */
+export interface BindingLike {
+  kind?: string;
+  roleRef?: { kind?: string; name?: string };
+  subjects?: Subject[];
+}
+
 /** Unified risk level, highest first. Ported from FE types/security.types.ts. */
 export type SecurityLevel =
   | 'critical-destructive' // Immediate, irreversible damage (delete, *, ...)
@@ -55,11 +68,23 @@ export type IssueDetails =
   | { type: 'sensitive-resources'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
   | { type: 'destructive-verbs'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
   | { type: 'rbac-modification'; resourceVerbMap: ResourceVerbMap; affectedRules: number }
-  | { type: 'cluster-scope'; affectedRules: number; namespaceCount: 'all' | number };
+  | { type: 'cluster-scope'; affectedRules: number; namespaceCount: 'all' | number }
+  | { type: 'cluster-admin-binding'; roleName: string; subjectCount: number; subjects: string[] }
+  | { type: 'cluster-binding'; subjectCount: number; subjects: string[]; roleName?: string }
+  | { type: 'wildcard-subject'; subjects: string[]; roleName?: string }
+  | { type: 'authenticated-group'; groupName: string; subjects: string[]; roleName?: string }
+  | { type: 'unauthenticated-group'; groupName: string; subjects: string[]; roleName?: string };
 
 export interface SecurityIssue {
   severity: SecurityLevel;
   title: string;
   description: string;
   details: IssueDetails;
+}
+
+export interface Risk {
+  /** Highest severity among the issues, or 'safe' when there are none. */
+  level: SecurityLevel;
+  /** Highest severity first. */
+  issues: SecurityIssue[];
 }

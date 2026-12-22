@@ -11,5 +11,12 @@
   "Sensitive Resource Access": "Sensitive Resource Access",
   "Destructive Permissions": "Destructive Permissions",
   "Privilege Escalation Risk": "Privilege Escalation Risk",
-  "Cluster-Wide Scope": "Cluster-Wide Scope"
+  "Cluster-Wide Scope": "Cluster-Wide Scope",
+  "Cluster Admin Binding": "Cluster Admin Binding",
+  "Cluster-Wide Binding": "Cluster-Wide Binding",
+  "Wildcard Subject": "Wildcard Subject",
+  "All Authenticated Users": "All Authenticated Users",
+  "Unauthenticated Access": "Unauthenticated Access",
+  "Role not found or not readable, so only the binding was checked": "Role not found or not readable, so only the binding was checked",
+  "Unknown": "Unknown"
 }

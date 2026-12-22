@@ -27,3 +27,31 @@ kind: Role
 metadata: {name: demo-pod-viewer, namespace: demo}
 rules:
   - {apiGroups: [''], resources: [pods], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: demo-everyone-is-god}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: demo-god-mode}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: 'system:authenticated'}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: demo-ci-secrets, namespace: demo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: demo-secret-reader}
+subjects:
+  - {kind: ServiceAccount, name: default, namespace: demo}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: demo-viewers, namespace: demo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: demo-pod-viewer}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: ann}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: demo-dangling, namespace: demo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: deleted-role}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: ann}

@@ -26,7 +26,7 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 | ID | Capability | Original | Headlamp port | Status | Evidence / Notes |
 |---|---|---|---|---|---|
 | L1 | Role security analysis (wildcard-all, wildcard verbs, wildcard resources, sensitive resources, destructive verbs, RBAC modification, cluster scope) | FE `components/RBACVisualizer/utils/securityAnalysis.ts` `analyzeRoleSecurity` | `src/rbac/analysis/roleAnalysis.ts` | `parity` | 49 characterization tests in `roleAnalysis.test.ts`, mutation-checked. Original has no tests. `parity`: `scripts/differential-analysis.mjs`, 0 differences on 88 roles from a `kind` cluster and 50,000 random roles (description em dash aside). Titles and descriptions are English literals; translate at the UI layer (D12) |
-| L2 | Binding security analysis (cluster-admin binding, wildcard subject, system:authenticated / unauthenticated, service account, cluster binding) | FE `securityAnalysis.ts` `analyzeBindingSecurity` | | `todo` | |
+| L2 | Binding security analysis (cluster-admin binding, cluster binding, wildcard subject, system:authenticated / unauthenticated, plus the role's own issues) | FE `securityAnalysis.ts` `analyzeBindingSecurity` | `src/rbac/analysis/bindingAnalysis.ts` | `parity` | 8 tests in `bindingAnalysis.test.ts`; `scripts/differential-analysis.mjs`, 0 differences on 74 real and 50,000 random bindings. The original has no service-account check here (that is L3) |
 | L3 | Principal security analysis (excessive access) | FE `securityAnalysis.ts` `analyzePrincipalSecurity` | | `todo` | |
 | L4 | Resource-access security analysis (cluster-wide, sensitive exposure, wildcard, public, unrestricted delete) | FE `securityAnalysis.ts` `analyzeResourceAccessSecurity` | | `todo` | Depends on F6 data |
 | L5 | Severity model, priority, sort | FE `types/security.types.ts` | `src/rbac/types.ts`, `src/rbac/analysis/severity.ts` | `parity` | 5 tests in `severity.test.ts`; priority, predicates and sort match the original in `scripts/differential-analysis.mjs` (1,000 random lists). `RISK_LEVEL_DEFINITIONS` is split out as L6 |
@@ -39,7 +39,7 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 | L12 | Preset roles (view, edit, admin, cluster-admin, developer, cicd, monitoring) | FE `utils/presetRoles.ts` | | `todo` | Compare against Headlamp's built-in `view`/`edit`/`admin` ClusterRoles before keeping all seven |
 | L13 | Resource metadata and categories | FE `utils/resourceMetadata.ts`, `utils/clusterResourceTransformer.ts` | | `todo` | |
 | L14 | Common CRD catalogue | FE `utils/commonCRDs.ts` | | `todo` | Candidate to replace with live CRD discovery from the cluster |
-| L15 | Principal and relationship graph join (roles, bindings, subjects) | BE `internal/k8s/rbac_analyzer.go`, `rbac.go` | `src/rbac/graph/` | `todo` | Moves client-side; the Go service is dropped (D1). Check performance on a large fixture |
+| L15 | Principal and relationship graph join (roles, bindings, subjects) | BE `internal/k8s/rbac_analyzer.go`, `rbac.go` | `src/rbac/graph/` | `todo` | Started: `roleRef.ts` joins a binding to its role (`roleRef.test.ts`). Moves client-side; the Go service is dropped (D1). Check performance on a large fixture |
 
 ## B. Read and explore features
 
@@ -70,7 +70,7 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 | S3 | Risk level tooltip | FE `utils/security/RiskLevelTooltipContent.tsx` | | `todo` | |
 | S4 | Verb risk badges | FE `utils/security/verbClassification.ts` `getVerbBadgeClasses` | | `todo` | Re-style with MUI theme tokens |
 | S5 | Security analysis inside the policy builder | FE `components/PolicyBuilder/components/PolicyBuilderSecurityAnalysis.tsx` | | `todo` | |
-| S6 | Risk column on role / binding tables | not in original | `src/components/RiskBadge/`, `src/rbac/analysis/roleRisk.ts` | `new` | Roles and ClusterRoles done (`headlamp-roles` table); bindings wait for L2. Tests: `roleRisk.test.ts`, `riskColumn.test.tsx`; story `RiskBadge.stories.tsx`; checked in Headlamp on `kind` with `hack/demo-rbac.yaml`, light and dark. Header, sort and filter text are English only. Via `registerResourceTableColumnsProcessor` |
+| S6 | Risk column on role / binding tables | not in original | `src/components/RiskBadge/`, `src/rbac/analysis/roleRisk.ts`, `bindingRisk.ts` | `new` | Tables `headlamp-roles` and `headlamp-rolebindings`. Tests: `roleRisk.test.ts`, `bindingRisk.test.ts`, `riskColumn.test.tsx`; story `RiskBadge.stories.tsx`; checked in Headlamp on `kind`, light and dark, including a user who cannot read roles. Header and sort values are English only; the binding column cannot be filtered |
 
 ## D. Authoring (policy builder)
 

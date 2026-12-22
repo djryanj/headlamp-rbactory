@@ -6,11 +6,19 @@
 // Extra arguments are `kubectl get ... -o json` lists of real objects.
 
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import * as originalSeverity from '../../k8s-rbactory-frontend/src/types/security.types.ts';
 import * as original from '../../k8s-rbactory-frontend/src/components/RBACVisualizer/utils/securityAnalysis.ts';
-import { analyzeRoleSecurity } from '../src/rbac/analysis/roleAnalysis.ts';
-import * as severity from '../src/rbac/analysis/severity.ts';
+
+// The ports use extensionless imports, which Node does not resolve by itself.
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(/^\.\.?\/[^.]*$/.test(specifier) ? `${specifier}.ts` : specifier, context),
+});
+const { analyzeBindingSecurity } = await import('../src/rbac/analysis/bindingAnalysis.ts');
+const { analyzeRoleSecurity } = await import('../src/rbac/analysis/roleAnalysis.ts');
+const severity = await import('../src/rbac/analysis/severity.ts');
 
 // Seeded, so that a failure can be reproduced.
 let seed = 42;
@@ -45,7 +53,7 @@ const randomRole = () => ({
         })),
 });
 
-// The one intended text change (see WORKLOG.md): an em dash became a comma.
+// The one intended text change (see WORKLOG.md): em dashes became commas.
 const normalize = issues =>
   issues.map(i => ({ ...i, description: i.description.replace('—', ', ') }));
 
@@ -67,6 +75,34 @@ for (const role of [...roles, ...Array.from({ length: randomCount }, randomRole)
   compare('role', original.analyzeRoleSecurity(role), analyzeRoleSecurity(role), role);
 }
 
+const SUBJECTS = [
+  { kind: 'User', name: 'ann' },
+  { kind: 'User', name: 'team-*' },
+  { kind: 'Group', name: '*' },
+  { kind: 'Group', name: 'system:authenticated' },
+  { kind: 'Group', name: 'system:unauthenticated' },
+  { kind: 'User', name: 'system:authenticated' },
+  { kind: 'ServiceAccount', name: 'default', namespace: 'demo' },
+];
+const randomBinding = () => ({
+  kind: pick(['RoleBinding', 'ClusterRoleBinding']),
+  roleRef:
+    random(10) === 0 ? undefined : { kind: 'ClusterRole', name: pick(['view', 'cluster-admin']) },
+  subjects: some(SUBJECTS, 3),
+});
+
+const bindings = real.filter(o => o.kind === 'RoleBinding' || o.kind === 'ClusterRoleBinding');
+const randomBindings = Array.from({ length: randomCount }, randomBinding);
+for (const binding of [...bindings, ...randomBindings]) {
+  const role = random(3) === 0 ? undefined : randomRole();
+  compare(
+    'binding',
+    original.analyzeBindingSecurity(binding, role),
+    analyzeBindingSecurity(binding, role),
+    { binding, role }
+  );
+}
+
 // Severity helpers, over shuffled lists of every level.
 const LEVELS = ['critical-destructive', 'critical-sensitive', 'high', 'medium', 'low', 'safe'];
 const HELPERS = ['getIssuePriority', 'isCriticalIssue', 'isHighRiskIssue'];
@@ -80,6 +116,7 @@ for (let n = 0; n < 1000; n++) {
 }
 
 console.log(`roles: ${roles.length} real, ${randomCount} random`);
+console.log(`bindings: ${bindings.length} real, ${randomCount} random`);
 console.log(`issue types exercised: ${[...seenTypes].sort().join(', ')}`);
 console.log(`differences: ${differences}`);
 process.exitCode = differences ? 1 : 0;

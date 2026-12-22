@@ -17,13 +17,28 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addRiskColumn } from './riskColumn';
+
+// What the mocked role lists return; null items mean still loading unless there are errors.
+let clusterRoles: { items: unknown[] | null; errors: unknown[] | null };
 
 vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
+  K8s: {
+    ResourceClasses: {
+      Role: { useList: () => ({ items: [], errors: null }) },
+      ClusterRole: { useList: () => clusterRoles },
+    },
+  },
 }));
 
+beforeEach(() => {
+  clusterRoles = {
+    items: [{ kind: 'ClusterRole', cluster: 'c', metadata: { name: 'god' }, rules: admin.rules }],
+    errors: null,
+  };
+});
 afterEach(cleanup);
 
 const admin = {
@@ -66,5 +81,42 @@ describe('addRiskColumn', () => {
     await userEvent.tab();
     expect(screen.getByText('Critical (destructive)').closest('[tabindex="0"]')).toHaveFocus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Cluster Admin Equivalent');
+  });
+});
+
+const bindingTo = (name: string) => ({
+  kind: 'RoleBinding',
+  cluster: 'c',
+  metadata: { name: 'b', namespace: 'demo' },
+  roleRef: { kind: 'ClusterRole', name },
+  subjects: [{ kind: 'User', name: 'ann' }],
+});
+
+function bindingColumn() {
+  const columns = addRiskColumn({ id: 'headlamp-rolebindings', columns: ['name', 'age'] });
+  return columns[1] as any;
+}
+
+describe('addRiskColumn on the role bindings table', () => {
+  it('rates a binding by the role it refers to, and sorts with it', () => {
+    const column = bindingColumn();
+    render(column.render(bindingTo('god')));
+    expect(screen.getByText('Critical (destructive)')).toBeInTheDocument();
+    expect(column.sort(bindingTo('god'), bindingTo('missing'))).toBeGreaterThan(0);
+    expect(column.disableFiltering).toBe(true);
+  });
+
+  it('says the risk is unknown when the role cannot be read', async () => {
+    clusterRoles = { items: null, errors: [new Error('forbidden')] };
+    render(bindingColumn().render(bindingTo('god')));
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    await userEvent.tab();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Role not found or not readable');
+  });
+
+  it('shows no level while the roles are loading', () => {
+    clusterRoles = { items: null, errors: null };
+    render(bindingColumn().render(bindingTo('god')));
+    expect(screen.getByText('…')).toBeInTheDocument();
   });
 });
