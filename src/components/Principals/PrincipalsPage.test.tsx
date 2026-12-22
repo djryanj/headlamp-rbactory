@@ -27,6 +27,7 @@ interface List {
 let lists: Record<'Role' | 'ClusterRole' | 'RoleBinding' | 'ClusterRoleBinding', List>;
 
 let selected: string[];
+let allowed: Record<string, string[]>;
 
 vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   useTranslation: () => ({
@@ -35,6 +36,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   }),
   K8s: {
     useSelectedClusters: () => selected,
+    cluster: { getAllowedNamespaces: (c: string) => allowed[c] ?? [] },
     ResourceClasses: {
       Role: { useList: () => lists.Role },
       ClusterRole: { useList: () => lists.ClusterRole },
@@ -87,6 +89,7 @@ const annRow = () => screen.getByRole('row', { name: /ann/ });
 
 beforeEach(() => {
   selected = [];
+  allowed = {};
   lists = {
     Role: list(
       object('Role', 'secrets', 'demo', {
@@ -175,6 +178,29 @@ describe('PrincipalsPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Still loading d');
     expect(screen.getByRole('table')).toHaveTextContent('ann');
     expect(screen.getByRole('table')).not.toHaveTextContent('bob');
+  });
+
+  it('waits for every namespace of a cluster that is listed by namespace', () => {
+    selected = ['c', 'd'];
+    allowed = { d: ['demo', 'kube-system'] };
+    lists.Role = {
+      ...answered(...lists.Role.items!),
+      isFetching: true,
+    } as List;
+    lists.ClusterRole = answered();
+    lists.ClusterRoleBinding = answered();
+    lists.RoleBinding = answered(inCluster('c', 'ann'), inCluster('d', 'bob'));
+    const page = render(<PrincipalsPage />);
+    expect(screen.getByRole('status')).toHaveTextContent('Still loading d');
+    expect(screen.getByRole('table')).not.toHaveTextContent('bob');
+
+    // Once it has finished, a refetch does not hide the cluster again.
+    lists.Role = { ...lists.Role, isFetching: false } as List;
+    page.rerender(<PrincipalsPage />);
+    expect(screen.getByRole('table')).toHaveTextContent('bob');
+    lists.Role = { ...lists.Role, isFetching: true } as List;
+    page.rerender(<PrincipalsPage />);
+    expect(screen.getByRole('table')).toHaveTextContent('bob');
   });
 
   it('marks only the cluster that refused a list as incomplete', () => {

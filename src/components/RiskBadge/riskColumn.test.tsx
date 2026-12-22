@@ -30,6 +30,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   }),
   K8s: {
     useSelectedClusters: () => ['c'],
+    cluster: { getAllowedNamespaces: () => [] },
     ResourceClasses: {
       Role: { useList: () => ({ items: [], errors: null }) },
       ClusterRole: { useList: () => clusterRoles },

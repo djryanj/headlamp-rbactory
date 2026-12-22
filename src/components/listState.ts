@@ -33,11 +33,22 @@ export interface ListState {
   failed: Set<string | undefined>;
 }
 
+export interface Listing {
+  /** Clusters listed one namespace at a time, so with more than one request each. */
+  byNamespace?: string[];
+  /** Whether the list has finished at least once. */
+  settled?: boolean;
+}
+
 /**
  * With several clusters, Headlamp returns what has arrived while `isLoading` is already false, so
  * each selected cluster has to be looked for.
  */
-export function listState(list: ListResult, clusters: string[]): ListState {
+export function listState(
+  list: ListResult,
+  clusters: string[],
+  { byNamespace = [], settled = false }: Listing = {}
+): ListState {
   const pending = new Set<string | undefined>();
   const failed = new Set<string | undefined>();
   const errors = list.errors ?? [];
@@ -55,6 +66,10 @@ export function listState(list: ListResult, clusters: string[]): ListState {
     if (cluster in list.clusterResults || failed.has(cluster)) continue;
     // Not fetching and no answer: do not wait for ever.
     (busy ? pending : failed).add(cluster);
+  }
+  // Headlamp keeps one result per cluster, so one namespace answering looks like all of them.
+  if (busy && !settled) {
+    byNamespace.filter(c => clusters.includes(c)).forEach(c => pending.add(c));
   }
   return { pending, failed };
 }

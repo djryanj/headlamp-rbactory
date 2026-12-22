@@ -74,3 +74,25 @@ describe('listState', () => {
     expect([...listState({ items: null, errors: [{}] } as any, []).failed]).toEqual([undefined]);
   });
 });
+
+// A cluster limited to namespaces is listed once per namespace, but reports one result, so an
+// answered cluster may still be waiting for some of them.
+describe('listState with allowed namespaces', () => {
+  const busy = { items: [], errors: null, isFetching: true, clusterResults: { a: {}, b: {} } };
+  const pending = (list: object, byNamespace: string[], settled: boolean) => [
+    ...listState(list as any, ['a', 'b'], { byNamespace, settled }).pending,
+  ];
+
+  it('waits for the cluster until the list has finished once', () => {
+    expect(pending(busy, ['b'], false)).toEqual(['b']);
+    expect(pending({ ...busy, errors: [{ cluster: 'b' }] }, ['b'], false)).toEqual(['b']);
+  });
+
+  it('does not take a later refetch for loading', () => {
+    expect(pending(busy, ['b'], true)).toEqual([]);
+  });
+
+  it('does not wait once nothing is being fetched', () => {
+    expect(pending({ ...busy, isFetching: false }, ['b'], false)).toEqual([]);
+  });
+});

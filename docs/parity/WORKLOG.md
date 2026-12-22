@@ -223,3 +223,9 @@ The Principals page now shows the clusters that have answered and names those st
 **Failure in testing:** the demo fixtures bind full control to `system:authenticated`, which made a "restricted" account unrestricted. Remove that binding before testing restricted access.
 
 **Limit:** a cluster restricted to allowed namespaces is listed once per namespace; a namespace still pending within an answered cluster is not detected.
+
+## 2026-12-22: Namespaces still loading within a cluster
+
+Closes the limit above. With allowed namespaces, Headlamp makes one request per namespace but reports one result per cluster, so bindings in a slow namespace showed their roles as unreadable (reproduced on `rbactory-b`). Such a cluster now counts as pending until the list has finished once.
+
+**Trade-off:** while another cluster is still loading, a namespace-limited cluster waits with it, because `isFetching` covers the whole list.

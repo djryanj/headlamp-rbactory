@@ -30,12 +30,12 @@ import {
 import React from 'react';
 import { listPrincipals, Principal } from '../../rbac/graph/principals';
 import { indexRoles } from '../../rbac/graph/roleRef';
-import { listState } from '../listState';
 import { BindingObject, RoleObject, toBinding, toIndexedRole } from '../rbacObjects';
 import RiskBadge from '../RiskBadge/RiskBadge';
 import { ratingLabel, ratingRank } from '../RiskBadge/riskColumn';
 import { useRiskText } from '../RiskBadge/useRiskText';
 import { PrincipalFindings, useMissingRoles } from '../SecurityFindings/SecuritySection';
+import { useListState } from '../useListState';
 
 /** A column of links, one per line. */
 function Links({ children }: { children: React.ReactNode }) {
@@ -66,7 +66,14 @@ export default function PrincipalsPage() {
   ];
 
   const names = Object.keys(lists) as (keyof typeof lists)[];
-  const states = names.map(name => ({ name, ...listState(lists[name], clusters) }));
+  // Four fixed lists, so the hooks run in the same order every time.
+  const byList = {
+    Roles: useListState(lists.Roles),
+    ClusterRoles: useListState(lists.ClusterRoles),
+    RoleBindings: useListState(lists.RoleBindings),
+    ClusterRoleBindings: useListState(lists.ClusterRoleBindings),
+  };
+  const states = names.map(name => ({ name, ...byList[name] }));
   const pending = [...new Set(states.flatMap(s => [...s.pending]))];
   const failed = [...new Set(states.flatMap(s => [...s.failed]))];
   // Show the clusters that have answered. A slow or hung one does not hold back the rest.
