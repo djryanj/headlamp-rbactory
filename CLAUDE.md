@@ -79,6 +79,14 @@ These follow the Headlamp contributing guide and plugin docs. If something here 
 - **Before a PR upstream:** the Kubernetes CLA must be signed; discuss in an issue first (core PRs and plugins-repo entries alike); format, lint and tests pass; major functionality has automated tests; new components have Storybook stories.
 - **Do not claim what you have not verified** about Headlamp's API or policies; check `node_modules/@kinvolk/headlamp-plugin` (types, examples, official plugins) first and note unknowns in `WORKLOG.md`.
 
+## Security analysis: the rules are the source of truth
+
+`docs/security-analysis-rules.md` specifies every finding and level. For anything it covers it wins over the original tool's behaviour.
+
+- Change the rules first, then the tests, then the code. Name the rule ID in the test and the commit.
+- Write rules from Kubernetes behaviour and documentation, with a source, not from what the code does.
+- Open judgement calls are listed in its section 10; they are the user's to decide.
+
 ## Original behaviour to preserve (reminders)
 
 - Severity levels, in priority order: `critical-destructive`, `critical-sensitive`, `high`, `medium`, `low`, `safe`.

@@ -151,3 +151,7 @@ A new page under Security, at `/rbactory/principals`, built on `listPrincipals`.
 **Differential:** random rules now include `resourceNames`. 0 differences outside the intended cases; dropping `patch` from the modify verbs still gives 2,240.
 
 **Still open:** a `*` resource in the RBAC API group does not count as RBAC modification (it rates "High" as wildcard resources).
+
+## 2026-12-22: Rules become the source of truth
+
+Wrote `docs/security-analysis-rules.md` from Kubernetes matching semantics and its RBAC guidance, not from the code. It supersedes parity with the original for the analysis. The implementation is not yet checked or changed against it.
