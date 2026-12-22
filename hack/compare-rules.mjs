@@ -21,7 +21,9 @@
 //   - unfounded: a reported rule for which no request is permitted.
 // Each case is a user, group or ServiceAccount with one or two bindings, and the findings checked
 // are those of its principal (section 7). It also checks "who can" (section 8): that the subject
-// is listed exactly when the server permits a request, with those verbs and their rules.
+// is listed exactly when the server permits a request, with those verbs and their rules. And the
+// sensitive-access report (section 12): each permitted request is in the part of its rule, and
+// nothing listed is refused.
 // Levels are not compared.
 // REQUESTS below restates the rules as requests. It is written from the document, not from
 // src/rbac/analysis/catalogue.ts, so that the two can disagree.
@@ -51,7 +53,7 @@ if (!context.startsWith('kind-')) throw new Error(`refusing to write to context 
 const out = mkdtempSync(join(tmpdir(), 'compare-rules-'));
 await build({
   stdin: {
-    contents: ['graph/principals', 'graph/whoCan', 'graph/roleRef']
+    contents: ['graph/principals', 'graph/whoCan', 'graph/roleRef', 'report/report']
       .map(module => `export * from './src/rbac/${module}';`)
       .join(''),
     resolveDir: '.',
@@ -61,7 +63,7 @@ await build({
   format: 'esm',
   logLevel: 'warning',
 });
-const { listPrincipals, indexRoles, whoCan } = await import(
+const { listPrincipals, indexRoles, whoCan, sensitiveReport } = await import(
   pathToFileURL(join(out, 'analyze.mjs')).href
 );
 rmSync(out, { recursive: true });
@@ -639,6 +641,33 @@ try {
         const ownNamespace = namespaced && group === '' && /^namespaces(\/|$)/.test(resource);
         for (const name of ownNamespace ? [NS] : ['other', ...named]) {
           await check(name, may(group, resource, verb, name));
+        }
+      }
+    }
+
+    // Section 12, X6.
+    const source = { index, bindings, clusters: [], isListed: () => true, gaps: [] };
+    const { parts } = sensitiveReport(source, {}, { generated: '', version: '' });
+    const asKubectl = (group, resource) => (group ? `${resource}.${group}` : resource);
+    const rowsOf = part =>
+      part.rows.filter(row => row.kind === subject.kind && row.name === subject.name);
+    for (const { id, group, resource, verb } of requests) {
+      const part = parts.find(p => p.id === id);
+      if (!part) continue;
+      // Extra keys are asked about one at a time and reported together.
+      const as = asKubectl(group, resource.replace(/^userextras\/.*/, 'userextras/*'));
+      if (!rowsOf(part).some(row => row.resource === as && row.verbs.includes(verb))) {
+        problem('missed', 'report', `${id} ${verb} ${as}`);
+      }
+    }
+    for (const part of parts) {
+      for (const row of rowsOf(part)) {
+        const [resource, ...groups] = row.resource.split('.');
+        if (resource === 'userextras/*') continue;
+        for (const verb of row.verbs) {
+          if (!(await any(groups.join('.'), resource, verb))) {
+            problem('unfounded', 'report', `${part.id} ${verb} ${row.resource}`);
+          }
         }
       }
     }
