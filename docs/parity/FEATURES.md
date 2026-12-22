@@ -70,7 +70,7 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 | S3 | Risk level tooltip | FE `utils/security/RiskLevelTooltipContent.tsx` | | `todo` | |
 | S4 | Verb risk badges | FE `utils/security/verbClassification.ts` `getVerbBadgeClasses` | | `todo` | Re-style with MUI theme tokens |
 | S5 | Security analysis inside the policy builder | FE `components/PolicyBuilder/components/PolicyBuilderSecurityAnalysis.tsx` | | `todo` | |
-| S6 | Risk column on role / binding tables | not in original | | `new` | Via `registerResourceTableColumnsProcessor` |
+| S6 | Risk column on role / binding tables | not in original | `src/components/RiskBadge/`, `src/rbac/analysis/roleRisk.ts` | `new` | Roles and ClusterRoles done (`headlamp-roles` table); bindings wait for L2. Tests: `roleRisk.test.ts`, `riskColumn.test.tsx`; story `RiskBadge.stories.tsx`; checked in Headlamp on `kind` with `hack/demo-rbac.yaml`, light and dark. Header, sort and filter text are English only. Via `registerResourceTableColumnsProcessor` |
 
 ## D. Authoring (policy builder)
 

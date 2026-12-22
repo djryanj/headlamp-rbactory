@@ -1,0 +1,15 @@
+{
+  "Critical (destructive)": "Critical (destructive)",
+  "Critical (sensitive)": "Critical (sensitive)",
+  "High": "High",
+  "Medium": "Medium",
+  "Low": "Low",
+  "No findings": "No findings",
+  "Cluster Admin Equivalent": "Cluster Admin Equivalent",
+  "Wildcard Verbs": "Wildcard Verbs",
+  "Wildcard Resources": "Wildcard Resources",
+  "Sensitive Resource Access": "Sensitive Resource Access",
+  "Destructive Permissions": "Destructive Permissions",
+  "Privilege Escalation Risk": "Privilege Escalation Risk",
+  "Cluster-Wide Scope": "Cluster-Wide Scope"
+}

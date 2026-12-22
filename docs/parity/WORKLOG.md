@@ -58,3 +58,20 @@ Record failures and decisions, not just successes.
 **Verified:** built from scratch with the devcontainers CLI. `npm run tsc|lint|test|build` pass (54 tests), the read-only mounts reject writes, Docker works, and `kind` created and deleted a v1.34 cluster. **Not verified:** opening through VS Code, port forwarding, the `anthropic.claude-code` extension ID.
 
 **Status changes:** none (tooling only). CLAUDE.md and `docs/HANDOFF.md` updated.
+
+## 2026-12-22: S6 risk column, first run in a real Headlamp
+
+**Done:** a Risk column on Headlamp's Roles table (which lists Roles and ClusterRoles, id `headlamp-roles`), built on L1 and L5. Tests written first and seen to fail on the missing modules. The scaffold's "Hello" app bar action is removed. `hack/demo-rbac.yaml` holds deliberately risky fixtures.
+
+**Verified:** `kind` v1.34, `ghcr.io/headlamp-k8s/headlamp:latest` on the `kind` network, built plugin mounted at `/headlamp/plugins/headlamp-rbactory`, driven with a throwaway Playwright install (not a project dependency). Column renders, sorts and shows its tooltip. Text contrast of every level shown is at least 5.0:1 in both themes. Console errors seen were Headlamp's own API discovery (401 on `/me`, 404 on absent API groups). Filtering by level was not exercised.
+
+**Decisions and findings**
+- The level `safe` is shown as "No findings": role analysis does not flag everything (for example `impersonate`), so "safe" would overclaim.
+- No translator was found for code outside React in plugin library 0.14.0, so the column header and the values used to sort and filter are English. The badge and tooltip are translated.
+- Plugin translation keys must avoid `:` and `.`, which i18next reads as separators.
+- `npm run i18n` added `"headlamp": {"i18n": []}` to `package.json`; set to `["en"]`, since an empty list loads no translation file.
+- Outlined MUI chips gave about 2.5:1 contrast for red text on the dark theme; filled chips are used instead.
+- Many built-in ClusterRoles (`admin`, `edit`, most controllers) come out "Critical (destructive)" because they include `delete`. Faithful to the original, but noisy; a question for the maintainers and for us before any default-on view.
+
+**Status changes:** S6 stays `new`, now implemented for roles.
+

@@ -26,8 +26,13 @@ const PRIORITY: Record<SecurityLevel, number> = {
 };
 
 /** Numeric priority for sorting; higher is more severe. */
+export function getLevelPriority(level: SecurityLevel): number {
+  return PRIORITY[level] ?? 0;
+}
+
+/** As getLevelPriority, for an issue. */
 export function getIssuePriority(issue: Pick<SecurityIssue, 'severity'>): number {
-  return PRIORITY[issue.severity] ?? 0;
+  return getLevelPriority(issue.severity);
 }
 
 export function isCriticalIssue(issue: Pick<SecurityIssue, 'severity'>): boolean {
