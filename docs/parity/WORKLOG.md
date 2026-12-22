@@ -19,3 +19,28 @@ Record failures and decisions, not just successes.
 - The original security analysis (`securityAnalysis.ts`) has no unit tests, so L1 to L4 start from characterization tests.
 
 **Status changes:** none yet.
+
+## 2026-12-21: L1 role analysis and L5 severity (first TDD slice)
+
+**Method:** read the original, wrote 54 tests first, ran them red (module not found, the intended failure), implemented, ran green. Then two hand-made mutants (drop `patch` from the modify verbs; ignore the wildcard-all suppression) to confirm the tests catch regressions; both were caught and the code was restored.
+
+**Behaviour deliberately preserved (pinned by tests, may look odd):**
+- `apiGroups: [""]` (core group) with `*` resources and verbs counts as cluster-admin equivalent.
+- `impersonate` on RBAC resources is **not** reported as privilege escalation by this check.
+- A cluster-admin ClusterRole gets both "Cluster Admin Equivalent" and "Cluster-Wide Scope".
+- Issue order is the check order, not severity order.
+- A "sensitive" finding needs a verb from {get, list, watch, create, update, patch, delete}; `deletecollection` alone on secrets is not sensitive (but is destructive).
+
+**Deviations from the original**
+- Three copy-pasted verb-map loops became one helper (`buildResourceVerbMap`). Behaviour identical per tests.
+- Removed an unreachable fallback (`['*']` when a wildcard-all rule has empty `apiGroups`): such a rule cannot match the filter.
+- Description text: the original's em dash in "(*/*/*)—equivalent" is now a comma.
+- Types: the original's 18 issue interfaces are one discriminated union (`IssueDetails`), extended as L2 to L4 are ported. Input type is structural (`RoleLike`), so Headlamp's `ClusterRole.jsonData` satisfies it without conversion.
+
+**Possible original bugs noticed (not changed):** `impersonate` is classed high by the verb classifier (L7) but is invisible to this role analysis. Revisit with maintainers' view on what to flag.
+
+**Tooling:** also fixed a test typing slip caught by `tsc` (default parameter inferred as `SecurityLevel`).
+
+**Status changes:** L1 `todo` to `ported`; L5 `todo` to `ported`.
+
+**Next:** differential check against the original code for `parity`; then the data hooks and a first page so there is something to screenshot in a running Headlamp.
