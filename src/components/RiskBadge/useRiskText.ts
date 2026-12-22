@@ -42,7 +42,7 @@ export function useRiskText() {
     ],
     R04: [
       t('Read Secrets'),
-      t('get, list and watch reveal contents, and update and patch return the whole Secret'),
+      t('get, list and watch reveal contents, and writing or deleting can return the whole Secret'),
     ],
     R05: [t('Issue ServiceAccount tokens'), t('Gives a credential for an existing ServiceAccount')],
     R06: [
@@ -79,7 +79,17 @@ export function useRiskText() {
     R25: [t('Sign certificate requests'), t('The other half of issuing client certificates')],
     R26: [
       t('Constrained impersonation'),
-      t('The holder can act as another identity, within the limits set'),
+      t('The holder can act as another identity, within the actions allowed'),
+    ],
+    R27: [
+      t('Redirect an API group'),
+      t('Sends requests for an API group, and what is in them, to a chosen service'),
+    ],
+    R28: [
+      t('Actions while impersonating'),
+      t(
+        'Says what may be done while impersonating, and needs an identity permission to take effect'
+      ),
     ],
     C1: [t('Grant any role to anyone'), t('Can bind the cluster-admin role in this scope')],
     C2: [

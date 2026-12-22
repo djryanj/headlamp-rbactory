@@ -36,6 +36,11 @@ const index = indexRoles([
   clusterRole('delete', rule('pods', 'delete')),
   clusterRole('bind', rule('clusterroles', 'bind', 'rbac.authorization.k8s.io')),
   clusterRole('write-bindings', rule('rolebindings', 'create', 'rbac.authorization.k8s.io')),
+  clusterRole(
+    'both',
+    rule('clusterroles', 'bind', 'rbac.authorization.k8s.io'),
+    rule('rolebindings', 'create', 'rbac.authorization.k8s.io')
+  ),
   { kind: 'Role', namespace: 'demo', name: 'r', rules: [rule('secrets', 'get')] },
   { kind: 'Role', namespace: 'other', name: 'r', rules: [rule('pods', 'delete')] },
 ]);
@@ -103,7 +108,7 @@ describe('listPrincipals', () => {
       bind('bind', [group('system:unauthenticated')]),
     ];
     expect(ids(principal(bindings, 'ann'))).toEqual(['R17', 'R22']);
-    expect(ids(principal(bindings, 'system:anonymous'))).toEqual(['R09', 'R22']);
+    expect(ids(principal(bindings, 'system:anonymous'))).toEqual(['B01', 'R09', 'R22']);
   });
 
   it('P3 treats the ServiceAccount user name as the ServiceAccount', () => {
@@ -178,6 +183,38 @@ describe('listPrincipals', () => {
       ['x', 'critical-destructive', 1],
       ['y', 'critical-destructive', 0],
     ]);
+  });
+
+  it('P7 carries B02 on the group itself, not on each member', () => {
+    const bindings = [bind('delete', [group('system:authenticated')]), bind('view', [user('ann')])];
+    const everyone = principal(bindings, 'system:authenticated');
+    expect(everyone.ownFindings).toMatchObject([{ id: 'B02', level: 'high' }]);
+    expect(everyone.rating.level).toBe('high');
+    expect(principal(bindings, 'ann').ownFindings).toEqual([]);
+  });
+
+  it.each([
+    ['B01', group('system:unauthenticated')],
+    ['B01', user('system:anonymous')],
+    ['B03', group('system:serviceaccounts:ns')],
+    ['B06', user('a*')],
+  ])('P7 %s, low without significant permissions', (id, subject) => {
+    const p = principal([bind('view', [subject])], subject.name);
+    expect(p.ownFindings).toMatchObject([{ id, level: 'low' }]);
+  });
+
+  it('P4 names the grants a combination comes from', () => {
+    const p = principal(
+      [bind('bind', [user('ann')]), bind('write-bindings', [user('ann')], 'demo')],
+      'ann'
+    );
+    expect(p.combinations[0].sources.map(g => g.role?.name)).toEqual(['bind', 'write-bindings']);
+  });
+
+  it('P4 does not repeat a combination that one role already has', () => {
+    const p = principal([bind('both', [user('ann')])], 'ann');
+    expect(p.grants[0].findings.map(f => f.id)).toContain('C1');
+    expect(p.combinations).toEqual([]);
   });
 
   it('keeps clusters apart', () => {

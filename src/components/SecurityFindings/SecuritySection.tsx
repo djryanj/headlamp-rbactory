@@ -19,7 +19,8 @@
 import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import { Alert, Typography } from '@mui/material';
-import { analyzeRole, assessBinding } from '../../rbac/analysis/analyze';
+import { analyzeRole, assessBinding, highestLevel } from '../../rbac/analysis/analyze';
+import { getLevelPriority } from '../../rbac/analysis/severity';
 import type { Principal } from '../../rbac/graph/principals';
 import { resolveRoleRef } from '../../rbac/graph/roleRef';
 import { BindingObject, RoleObject, toBinding } from '../rbacObjects';
@@ -67,7 +68,9 @@ function BindingFindings({ binding: object }: { binding: BindingObject }) {
     <>
       {!role && (
         <Alert severity="warning">
-          {t('Role not found or not readable, so only the binding was checked')}
+          {t('Role not found or not readable ({{role}}), so only the binding was checked', {
+            role: `${binding.roleRef?.kind} ${binding.roleRef?.name}`,
+          })}
         </Alert>
       )}
       {subjectFindings.length > 0 && (
@@ -91,30 +94,71 @@ function BindingFindings({ binding: object }: { binding: BindingObject }) {
   );
 }
 
+type Grant = Principal['grants'][number];
+
+/** E4: the roles that could not be read, with the bindings that refer to them. */
+export function useMissingRoles() {
+  const { t } = useTranslation();
+  return (grants: Grant[]) =>
+    grants
+      .filter(g => !g.role)
+      .map(g =>
+        t('{{kind}} {{name}} by binding {{binding}}', {
+          kind: g.binding.roleRef?.kind ?? '',
+          name: g.binding.roleRef?.name ?? '',
+          binding: g.binding.name,
+        })
+      )
+      .join(', ');
+}
+
 /** Findings per grant, so that every role, binding and scope that contributes is named. */
 export function PrincipalFindings({ principal }: { principal: Principal }) {
   const { t } = useTranslation();
   const { scope } = useRiskText();
+  const missingRoles = useMissingRoles();
   const { grants, ownFindings, combinations, rating } = principal;
-  const found = grants.filter(g => g.findings.length);
+  // The grant that decides the rating comes first.
+  const rank = (g: Grant) => getLevelPriority(highestLevel(g.findings));
+  const found = grants.filter(g => g.findings.length).sort((a, b) => rank(b) - rank(a));
+  const missing = missingRoles(grants);
+  // B04 rates the group by itself; the others depend on what the group is given.
+  const superuser = ownFindings.filter(f => f.id === 'B04');
+  const covered = ownFindings.filter(f => f.id !== 'B04');
 
   return (
     <>
       {!rating.complete && (
         <Alert severity="warning">
-          {t('Not everything could be read, so this rating may be too low')}
+          {missing
+            ? t('Could not read {{roles}}, so this rating may be too low', { roles: missing })
+            : t('Not everything could be read, so this rating may be too low')}
         </Alert>
       )}
-      {ownFindings.length > 0 && (
+      {superuser.length > 0 && (
         <FindingList
           label={t('From the group itself, not from any role or binding')}
-          findings={ownFindings}
+          findings={superuser}
         />
       )}
-      {combinations.map(({ namespace, findings }) => (
+      {covered.length > 0 && (
+        <FindingList label={t('Because of who this covers')} findings={covered} />
+      )}
+      {combinations.map(({ namespace, findings, sources }) => (
         <FindingList
           key={namespace ?? ''}
-          label={t('Combined permissions, {{scope}}', { scope: scope(namespace) })}
+          label={t('Combined permissions, {{scope}}, from {{sources}}', {
+            scope: scope(namespace),
+            sources: sources
+              .map(g =>
+                t('{{kind}} {{name}} by binding {{binding}}', {
+                  kind: g.role!.kind,
+                  name: g.role!.name,
+                  binding: g.binding.name,
+                })
+              )
+              .join(', '),
+          })}
           findings={findings}
         />
       ))}

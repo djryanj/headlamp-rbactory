@@ -143,6 +143,12 @@ describe('PrincipalsPage', () => {
     expect(screen.getByRole('row')).toHaveTextContent('ann');
   });
 
+  it('counts a list that is still loading as not ready', () => {
+    lists.Role = { items: [], errors: null, isLoading: true } as List;
+    render(<PrincipalsPage />);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
   it('waits until every list has answered', () => {
     lists.Role = { items: null, errors: null };
     render(<PrincipalsPage />);

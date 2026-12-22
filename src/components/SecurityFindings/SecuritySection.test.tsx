@@ -111,11 +111,11 @@ describe('SecuritySection', () => {
 
   it('says when a lower level is because the objects are named', () => {
     const named = [
-      { apiGroups: [''], resources: ['pods'], resourceNames: ['a'], verbs: ['patch'] },
+      { apiGroups: [''], resources: ['pods/exec'], resourceNames: ['a'], verbs: ['create'] },
     ];
     render(role({ kind: 'Role', rules: named }));
-    expect(finding('R06')).toHaveTextContent('Medium');
-    expect(finding('R06')).toHaveTextContent('Limited to named objects');
+    expect(finding('R07')).toHaveTextContent('Medium');
+    expect(finding('R07')).toHaveTextContent('Limited to named objects');
   });
 
   it('E5 says what no findings does not mean', () => {
@@ -138,7 +138,9 @@ describe('SecuritySection', () => {
 
   it('E4 says when the role of a binding cannot be read', () => {
     render(<SecuritySection resource={binding('ClusterRoleBinding', 'gone')} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Role not found or not readable');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Role not found or not readable (ClusterRole gone)'
+    );
   });
 });
 
@@ -193,8 +195,63 @@ describe('PrincipalFindings', () => {
     expect(screen.queryByText(/No findings/)).not.toBeInTheDocument();
   });
 
+  it('P7 explains findings about who is covered', () => {
+    const b02 = {
+      id: 'B02',
+      level: 'high',
+      namedOnly: false,
+      permissions: {},
+      rules: [],
+      subjects: ['Group:system:authenticated'],
+    };
+    render(<PrincipalFindings principal={principal([grant('a')], { ownFindings: [b02] })} />);
+    const list = screen.getByRole('list', { name: 'Because of who this covers' });
+    expect(list).toHaveTextContent('Everyone who can sign in');
+  });
+
+  it('E3 names where a combination comes from', () => {
+    const c1 = {
+      id: 'C1',
+      level: 'critical-destructive',
+      namedOnly: false,
+      permissions: {},
+      rules: [],
+    };
+    const sources = [grant('a'), grant('b')];
+    render(
+      <PrincipalFindings
+        principal={principal(sources, { combinations: [{ findings: [c1], sources }] })}
+      />
+    );
+    screen.getByRole('list', {
+      name: 'Combined permissions, cluster-wide, from ClusterRole a by binding a-binding, ClusterRole b by binding b-binding',
+    });
+  });
+
+  it('E4 names the role that could not be read', () => {
+    const missing = {
+      binding: { kind: 'RoleBinding', name: 'b', roleRef: { kind: 'Role', name: 'gone' } },
+      namespace: 'demo',
+      findings: [],
+    };
+    render(<PrincipalFindings principal={principal([missing], { rating: { complete: false } })} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Role gone by binding b');
+  });
+
+  it('lists the grant that decides the rating first', () => {
+    const low = grant('low', {
+      findings: analyzeRole({
+        kind: 'ClusterRole',
+        rules: [{ apiGroups: [''], resources: ['pods'], verbs: ['get'] }],
+      }),
+    });
+    render(<PrincipalFindings principal={principal([low, grant('high')])} />);
+    expect(screen.getAllByRole('list')[0]).toHaveAccessibleName(/ClusterRole high/);
+  });
+
   it('shows combinations, and says when a role is missing', () => {
     const combination = {
+      sources: [],
       findings: [
         { id: 'C1', level: 'critical-destructive', namedOnly: false, permissions: {}, rules: [] },
       ],
@@ -207,7 +264,7 @@ describe('PrincipalFindings', () => {
         })}
       />
     );
-    expect(screen.getByRole('list', { name: 'Combined permissions, cluster-wide' })).toBeVisible();
+    expect(screen.getByRole('list', { name: /^Combined permissions, cluster-wide/ })).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('may be too low');
   });
 });

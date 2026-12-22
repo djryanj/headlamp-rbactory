@@ -191,3 +191,17 @@ A fresh reviewer checked the rebuilt code and the rules, with probes and upstrea
 **Rules:** `impersonate-on:*` is granted on target resources, not on `authentication.k8s.io` (R26); C1 overstates `bind` on `roles` alone, and `update`/`patch` on bindings cannot change `roleRef`; named `bind` of `cluster-admin` is rated down; C3 ignores which signer; C2 ignores whether names overlap; R06 named may be too low; B01 to B03 are unspecified for principals; `apiservices` writes and Namespace subresources under S2 are missing.
 
 **Code:** the cluster-scoped list is incomplete (S5); R15 ignores scope (S2); principal ratings drop B01 to B03; `pods/*` and bare `userextras` match though RBAC would not (M3); `resourceNames` is ignored with a `*` group (M4); combinations name no role or binding (E3); table ratings show no scope (S4) or E5 note; a missing role is never named (E4); an unbound `system:masters` counts as built-in; R24 matches `/debugger`; partial multi-cluster lists may look complete; table ratings are not cached.
+
+## 2026-12-22: Fixes for the second review
+
+Each item was checked against Kubernetes source or documentation first. **User decisions:** `bind` naming `cluster-admin` stays critical; R06 is `high` for named objects; writing `apiservices` is `high` (R27); B findings count for the principal that is that subject (P7); an unbound `system:masters` stays built-in.
+
+**Where the report was not followed as written:** `update`/`patch` on *ClusterRoleBindings* with `bind` is still C1, because subjects can be added to the existing `cluster-admin` binding. RoleBinding edits and `bind` on `roles` alone are not.
+
+**Rules changed:** M3, S2, R04, R06, R09, R24, R26 split with new R28, new R27, C1 to C3, P4, P7, E4.
+
+**Also:** dialogs list the deciding grant first; missing roles are named; table tooltips show scope and the "not every risk" note; role ratings are cached.
+
+**Not verified:** the cluster-scoped entries the test cluster does not serve (`clustertrustbundles`, `storageversionmigrations`, `devicetaintrules`, `storageversions`); that waiting on `isLoading` covers partial multi-cluster answers (no multi-cluster setup here).
+
+**Not yet independently reviewed** since these changes.

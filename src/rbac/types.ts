@@ -95,6 +95,8 @@ export type RuleId =
   | 'R24'
   | 'R25'
   | 'R26'
+  | 'R27'
+  | 'R28'
   | 'C1'
   | 'C2'
   | 'C3'

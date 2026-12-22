@@ -81,6 +81,21 @@ describe('addRiskColumns', () => {
     expect(column.sort(admin, reader)).toBeGreaterThan(0);
   });
 
+  it('S4 shows the scope with a rating', async () => {
+    render(risk('headlamp-roles').render(admin));
+    await userEvent.tab();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Rated as bound cluster-wide');
+  });
+
+  it('E5 notes that "No findings" is not every risk', async () => {
+    const empty = { kind: 'Role', metadata: { name: 'e', namespace: 'demo' }, rules: [] };
+    render(risk('headlamp-roles').render(empty));
+    await userEvent.tab();
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Rated in namespace demo');
+    expect(tooltip).toHaveTextContent('Not every risk is checked');
+  });
+
   it('renders a focusable badge listing the rule IDs', async () => {
     render(risk('headlamp-roles').render(admin));
     await userEvent.tab();

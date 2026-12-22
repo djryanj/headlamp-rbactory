@@ -66,7 +66,7 @@ const READ = 'get list watch';
 const WRITE = 'create update patch';
 const DELETE = 'delete deletecollection';
 
-/** The rows of section 5 that name what they match. R01, R15, R17 and R21 to R24 are logic. */
+/** The rows of section 5 that name what they match. The others are logic in analyze.ts. */
 export const ROWS: Row[] = [
   row('R02', 'critical-destructive', on('', 'nodes/proxy', '*')),
   row(
@@ -74,14 +74,14 @@ export const ROWS: Row[] = [
     'critical-destructive',
     on('', 'users groups', 'impersonate', 'high', ['system:masters'])
   ),
-  row('R04', 'critical-sensitive', on('', 'secrets', `${READ} update patch`)),
+  row('R04', 'critical-sensitive', on('', 'secrets', `${READ} update patch deletecollection`)),
   row('R05', 'critical-sensitive', on('', 'serviceaccounts/token', 'create')),
   row(
     'R06',
     'high',
-    on('', 'pods replicationcontrollers', WRITE, 'medium'),
-    on('apps', 'deployments statefulsets daemonsets replicasets', WRITE, 'medium'),
-    on('batch', 'jobs cronjobs', WRITE, 'medium')
+    on('', 'pods replicationcontrollers', WRITE),
+    on('apps', 'deployments statefulsets daemonsets replicasets', WRITE),
+    on('batch', 'jobs cronjobs', WRITE)
   ),
   row(
     'R07',
@@ -95,7 +95,12 @@ export const ROWS: Row[] = [
     on('', 'serviceaccounts', 'impersonate'),
     on(AUTHN, 'uids userextras/*', 'impersonate')
   ),
-  row('R09', 'high', on(RBAC, 'roles clusterroles', 'bind', 'medium')),
+  row(
+    'R09',
+    'high',
+    on(RBAC, 'roles', 'bind', 'medium'),
+    on(RBAC, 'clusterroles', 'bind', 'medium', ['cluster-admin'])
+  ),
   row('R10', 'high', on(RBAC, 'roles clusterroles', 'escalate', 'medium')),
   row(
     'R11',
@@ -138,38 +143,37 @@ export const ROWS: Row[] = [
   row(
     'R26',
     'high',
-    on(
-      AUTHN,
-      'users groups serviceaccounts uids userextras/* nodes',
-      'impersonate:* impersonate-on:*'
-    )
+    on(AUTHN, 'users groups serviceaccounts uids userextras/* nodes', 'impersonate:*')
   ),
+  row('R27', 'high', on('apiregistration.k8s.io', 'apiservices', WRITE)),
 ];
 
 /** S5: built-in cluster-scoped resources. Anything else, custom resources too, is namespaced. */
 const CLUSTER_SCOPED: Record<string, string> = {
-  '': 'namespaces nodes persistentvolumes users groups',
+  '': 'namespaces nodes persistentvolumes users groups componentstatuses',
   [RBAC]: 'clusterroles clusterrolebindings',
   'storage.k8s.io': 'storageclasses volumeattachments csidrivers csinodes volumeattributesclasses',
   'admissionregistration.k8s.io':
     'validatingwebhookconfigurations mutatingwebhookconfigurations validatingadmissionpolicies validatingadmissionpolicybindings mutatingadmissionpolicies mutatingadmissionpolicybindings',
   'apiextensions.k8s.io': 'customresourcedefinitions',
   'apiregistration.k8s.io': 'apiservices',
-  [CERTS]: 'certificatesigningrequests signers',
+  [CERTS]: 'certificatesigningrequests signers clustertrustbundles',
   'scheduling.k8s.io': 'priorityclasses',
   'node.k8s.io': 'runtimeclasses',
-  'networking.k8s.io': 'ingressclasses',
+  'networking.k8s.io': 'ingressclasses ipaddresses servicecidrs',
+  'storagemigration.k8s.io': 'storageversionmigrations',
+  'internal.apiserver.k8s.io': 'storageversions',
   'flowcontrol.apiserver.k8s.io': 'flowschemas prioritylevelconfigurations',
-  'resource.k8s.io': 'deviceclasses resourceslices',
+  'resource.k8s.io': 'deviceclasses resourceslices devicetaintrules',
   [AUTHZ]: 'selfsubjectaccessreviews selfsubjectrulesreviews subjectaccessreviews',
-  [AUTHN]: 'tokenreviews selfsubjectreviews uids userextras',
+  [AUTHN]: 'tokenreviews selfsubjectreviews uids userextras users groups nodes',
 };
 
 /** S2: what of a resource still takes effect through a RoleBinding. */
 export function effectiveInNamespace(group: string, resource: string, verb: string): boolean {
   const [base] = resource.split('/');
   if (!CLUSTER_SCOPED[group]?.split(' ').includes(base)) return true;
-  if (group === '' && resource === 'namespaces') {
+  if (group === '' && /^namespaces(\/(status|finalize))?$/.test(resource)) {
     return ['get', 'update', 'patch', 'delete'].includes(verb);
   }
   return group === RBAC && resource === 'clusterroles' && verb === 'bind';
@@ -186,14 +190,16 @@ export const verbMatches = (ruleVerb: string, verb: string): boolean =>
 export const groupMatches = (ruleGroup: string, group: string): boolean =>
   ruleGroup === '*' || ruleGroup === group;
 
+/** M3: RBAC has no "<resource>/*", so a rule written that way grants nothing. */
+export const grantsNothing = (ruleResource: string) => ruleResource.endsWith('/*');
+
 /** M3, with the document's 'resource/*' shorthand on the pattern side. */
 export function resourceMatches(ruleResource: string, resource: string): boolean {
+  if (grantsNothing(ruleResource)) return false;
   if (ruleResource === '*' || ruleResource === resource) return true;
   const [base, sub] = resource.split('/');
   if (sub === '*') {
-    return (
-      ruleResource === base || ruleResource.startsWith(`${base}/`) || ruleResource.startsWith('*/')
-    );
+    return ruleResource.startsWith(`${base}/`) || ruleResource.startsWith('*/');
   }
   return !!sub && ruleResource === `*/${sub}`;
 }

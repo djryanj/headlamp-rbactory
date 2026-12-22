@@ -33,6 +33,7 @@ const url = (path: string, verbs: string): PolicyRule => ({
   nonResourceURLs: [path],
   verbs: verbs.split(','),
 });
+const AGG = 'apiregistration.k8s.io';
 const RBAC = 'rbac.authorization.k8s.io';
 const CERTS = 'certificates.k8s.io';
 
@@ -87,7 +88,7 @@ const cases: Record<string, Case[]> = {
     ['R06 patch pods', [core('pods', 'patch')], ['R06 high']],
     ['R06 patch deployments', [rule('apps', 'deployments', 'patch')], ['R06 high']],
     ['R06 create cronjobs', [rule('batch', 'cronjobs', 'create')], ['R06 high']],
-    ['R06 named is medium', [core('pods', 'patch', 'one')], ['R06 medium']],
+    ['R06 named stays', [core('pods', 'patch', 'one')], ['R06 high']],
     ['R07 exec', [core('pods/exec', 'create')], ['R07 high']],
     ['R07 ephemeral containers', [core('pods/ephemeralcontainers', 'patch')], ['R07 high']],
     ['R08 serviceaccounts', [core('serviceaccounts', 'impersonate')], ['R08 high']],
@@ -122,6 +123,17 @@ const cases: Record<string, Case[]> = {
       [rule('authentication.k8s.io', 'users', 'impersonate:user-info')],
       ['R26 high'],
     ],
+    ['R27 redirect an API group', [rule(AGG, 'apiservices', 'patch', 'v1.x')], ['R27 high']],
+    [
+      'R28 actions on any resource',
+      [core('pods', 'impersonate-on:user-info:list')],
+      ['R28 medium'],
+    ],
+    [
+      'R09 binding cluster-admin by name stays',
+      [rule(RBAC, 'clusterroles', 'bind', 'cluster-admin')],
+      ['R09 high'],
+    ],
   ],
   changes: [
     ['R16 delete volume claims', [core('persistentvolumeclaims', 'delete')], [`R16 ${CD}`]],
@@ -150,8 +162,8 @@ const cases: Record<string, Case[]> = {
       [`C1 ${CD}`, 'R09 high', 'R11 high'],
     ],
     [
-      'C1 patch counts',
-      [rule(RBAC, 'roles', 'bind'), rule(RBAC, 'rolebindings', 'patch')],
+      'C1 patch counts on ClusterRoleBindings',
+      [rule(RBAC, 'clusterroles', 'bind'), rule(RBAC, 'clusterrolebindings', 'patch')],
       [`C1 ${CD}`, 'R09 high', 'R11 high'],
     ],
     [
@@ -245,8 +257,8 @@ describe('E2 each finding carries what triggered it', () => {
   });
 
   it('marks a lowered finding as limited to named objects', () => {
-    expect(analyzeRules([core('pods', 'delete,patch', 'one')], 'cluster')[0]).toMatchObject({
-      id: 'R06',
+    expect(analyzeRules([core('pods/exec', 'create', 'one')], 'cluster')[0]).toMatchObject({
+      id: 'R07',
       level: 'medium',
       namedOnly: true,
     });
@@ -316,5 +328,87 @@ describe('bindings', () => {
   it('S2 rates a ClusterRole by what a RoleBinding can grant of it', () => {
     const nodes = { kind: 'ClusterRole', rules: [core('nodes', 'delete')] };
     expect(assess({ kind: 'User', name: 'ann' }, nodes, 'RoleBinding').level).toBe('safe');
+  });
+});
+
+describe('second review', () => {
+  const ids = (rules: PolicyRule[], scope: Scope = 'cluster') =>
+    analyzeRules(rules, scope).map(f => `${f.id} ${f.level}`);
+  const has = (rules: PolicyRule[], id: string, scope: Scope = 'cluster') =>
+    analyzeRules(rules, scope).some(f => f.id === id);
+  const bind = (...names: string[]) => rule(RBAC, 'clusterroles', 'bind', ...names);
+  const bindings = (verbs: string, resource = 'clusterrolebindings', ...names: string[]) =>
+    rule(RBAC, resource, verbs, ...names);
+
+  it('M3 has no "<resource>/*", and userextras needs a subresource', () => {
+    expect(ids([core('pods/*', 'get,create,delete')])).toEqual([]);
+    expect(ids([rule('authentication.k8s.io', 'userextras', 'impersonate')])).not.toContain(
+      'R08 high'
+    );
+  });
+
+  it('M4 applies names when the group is "*"', () => {
+    expect(ids([rule('*', 'pods', 'create', 'x')])).toEqual([]);
+    expect(ids([rule('*', 'secrets', 'deletecollection', 'x')])).toEqual([]);
+  });
+
+  it('R04 deletecollection returns the Secrets', () => {
+    expect(has([core('secrets', 'deletecollection')], 'R04')).toBe(true);
+  });
+
+  it('S2 reports no wildcard on what a RoleBinding cannot grant', () => {
+    expect(ids([core('nodes', '*')], 'namespace')).toEqual([]);
+    expect(ids([rule(RBAC, 'clusterrolebindings', '*')], 'namespace')).toEqual([]);
+    expect(has([rule(RBAC, 'clusterroles', '*')], 'R15', 'namespace')).toBe(true);
+  });
+
+  it('S2 keeps the subresources of the own Namespace', () => {
+    expect(ids([core('namespaces/finalize', 'update')], 'namespace')).toEqual(['R21 medium']);
+  });
+
+  it.each([
+    ['authentication.k8s.io', 'users,groups,nodes', 'impersonate:user-info'],
+    ['', 'componentstatuses', 'delete'],
+    ['networking.k8s.io', 'ipaddresses,servicecidrs', 'delete'],
+    ['certificates.k8s.io', 'clustertrustbundles', 'delete'],
+  ])('S5 knows %s %s as cluster-scoped', (group, resources, verbs) => {
+    expect(ids([rule(group, resources, verbs)], 'namespace')).toEqual([]);
+  });
+
+  it('R24 does not take /debugger for /debug', () => {
+    expect(ids([url('/debugger', 'get')])).toEqual(['R24 low']);
+    expect(ids([url('/debug', 'get')])).toEqual(['R24 medium']);
+  });
+
+  it('C1 needs a way to choose the role', () => {
+    expect(has([bind(), bindings('update', 'rolebindings')], 'C1')).toBe(false);
+    expect(has([bind(), bindings('patch')], 'C1')).toBe(true);
+    expect(has([bind(), bindings('patch', 'clusterrolebindings', 'other')], 'C1')).toBe(false);
+    expect(has([rule(RBAC, 'roles', 'bind'), bindings('create', 'rolebindings')], 'C1')).toBe(
+      false
+    );
+  });
+
+  it('C1 stays critical when bind names cluster-admin', () => {
+    expect(ids([bind('cluster-admin'), bindings('create')])).toContain(`C1 ${CD}`);
+    expect(ids([bind('view'), bindings('create')])).toContain('C1 high');
+  });
+
+  it('C2 needs names that overlap', () => {
+    const roles = (verbs: string, ...names: string[]) =>
+      rule(RBAC, 'clusterroles', verbs, ...names);
+    expect(has([roles('escalate', 'a'), roles('patch', 'b')], 'C2')).toBe(false);
+    expect(has([roles('escalate', 'a'), roles('patch', 'a', 'b')], 'C2')).toBe(true);
+  });
+
+  it('C3 needs the client signer', () => {
+    const csr = [
+      rule(CERTS, 'certificatesigningrequests', 'create'),
+      rule(CERTS, 'certificatesigningrequests/approval', 'update'),
+    ];
+    const signer = (...names: string[]) => rule(CERTS, 'signers', 'approve', ...names);
+    expect(has([...csr, signer('example.com/serving')], 'C3')).toBe(false);
+    expect(has([...csr, signer('kubernetes.io/*')], 'C3')).toBe(true);
+    expect(has([...csr, signer()], 'C3')).toBe(true);
   });
 });

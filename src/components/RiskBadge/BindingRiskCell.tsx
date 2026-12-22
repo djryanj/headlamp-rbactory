@@ -20,6 +20,7 @@ import { resolveRoleRef, RoleIndex } from '../../rbac/graph/roleRef';
 import { BindingObject, toBinding } from '../rbacObjects';
 import { useRoleIndex } from '../useRoleIndex';
 import RiskBadge from './RiskBadge';
+import { useRiskText } from './useRiskText';
 
 // Table sorting runs outside React, so it reads the roles the cells last loaded.
 let latestIndex: RoleIndex = new Map();
@@ -31,13 +32,17 @@ export function bindingRating(object: BindingObject, index: RoleIndex = latestIn
 
 export default function BindingRiskCell({ binding }: { binding: BindingObject }) {
   const { t } = useTranslation();
+  const { scope } = useRiskText();
   const index = useRoleIndex();
   if (!index) return <>…</>;
   latestIndex = index;
   return (
     <RiskBadge
       rating={bindingRating(binding, index)}
-      note={t('Role not found or not readable, so only the binding was checked')}
+      scope={scope(binding.kind === 'ClusterRoleBinding' ? undefined : binding.metadata.namespace)}
+      note={t('Role not found or not readable ({{role}}), so only the binding was checked', {
+        role: `${binding.roleRef?.kind} ${binding.roleRef?.name}`,
+      })}
     />
   );
 }

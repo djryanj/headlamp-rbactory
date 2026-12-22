@@ -28,6 +28,7 @@ import type {
 } from '../types';
 import {
   effectiveInNamespace,
+  grantsNothing,
   groupMatches,
   isNamed,
   namesExclude,
@@ -173,6 +174,15 @@ function resourceHits(
   // On a definite resource, look at each verb that '*' stands for.
   const verbs = verb === '*' && !wildcard ? ALL_VERBS : [verb];
   const hits: Hit[] = [];
+  const reachable = (v: string) =>
+    resource.includes('*') || scope === 'cluster' || effectiveInNamespace(group, resource, v);
+  // R28 applies to any resource, but only to a verb written out.
+  if (verb.startsWith('impersonate-on:')) {
+    if (reachable(verb)) {
+      hits.push({ id: 'R28', level: 'medium', lowered: false, key: resource, verb, rule });
+    }
+    return hits;
+  }
   for (const v of verbs) {
     const found = rowHits(rule, group, resource, v, scope);
     // Show the rule's own '*' rather than the verbs it was expanded to.
@@ -180,7 +190,7 @@ function resourceHits(
     if (found.listed && !wildcard) continue;
     const others = v === '*' ? ['delete', 'other', 'get'] : [v];
     for (const o of others) {
-      if (!wildcard && namesExclude(rule, resource, o)) continue;
+      if (!resource.includes('*') && namesExclude(rule, resource, o)) continue;
       if (!wildcard && scope === 'namespace' && !effectiveInNamespace(group, resource, o)) continue;
       hits.push({ ...otherHit(rule, resource, o), verb });
     }
@@ -191,8 +201,11 @@ function resourceHits(
 /** R24. */
 function urlHit(rule: PolicyRule, url: string, verb: string): Hit {
   const prefix = url.endsWith('*') ? url.slice(0, -1) : url;
-  const reachesSensitive = ['/logs/', '/debug/'].some(
-    path => prefix.startsWith(path.slice(0, -1)) || (url.endsWith('*') && path.startsWith(prefix))
+  const reachesSensitive = ['/logs', '/debug'].some(
+    root =>
+      prefix === root ||
+      prefix.startsWith(`${root}/`) ||
+      (url.endsWith('*') && `${root}/`.startsWith(prefix))
   );
   const level = verb === 'get' && !reachesSensitive ? 'low' : 'medium';
   return { id: 'R24', level, lowered: false, key: url, verb, rule };
@@ -218,13 +231,18 @@ function ruleHits(rule: PolicyRule, scope: Scope): Hit[] {
     };
     return [...hits, full];
   }
-  for (const resource of rule.resources) {
+  for (const resource of rule.resources.filter(r => !grantsNothing(r))) {
     for (const verb of verbs) {
       for (const group of rule.apiGroups) {
         hits.push(...resourceHits(rule, group, resource, verb, scope));
       }
       // R15.
-      if (resource === '*' || verb === '*') {
+      const effective =
+        scope === 'cluster' ||
+        rule.apiGroups.some(g =>
+          [...ALL_VERBS, 'bind'].some(v => effectiveInNamespace(g, resource, v))
+        );
+      if ((resource === '*' || verb === '*') && effective) {
         const lowered = isNamed(rule);
         const level = lowered ? 'medium' : 'high';
         hits.push({ id: 'R15', level, lowered, key: resource, verb, rule });
@@ -270,29 +288,51 @@ export function findCombinations(rules: PolicyRule[], scope: Scope): Finding[] {
     granting(rules, scope, group, resource, ...verbs);
   const hits: Hit[] = [];
   /** Adds a combination if every part is granted. `guard` is the bind or escalate part. */
-  const combine = (id: RuleId, guard: Hit[], ...others: Hit[][]) => {
+  const combine = (id: RuleId, guard: Hit[], others: Hit[][], lowered = false) => {
     if (!guard.length || others.some(part => !part.length)) return;
-    const lowered = id !== 'C3' && guard.every(h => isNamed(h.rule));
     const level = lowered ? 'high' : 'critical-destructive';
     hits.push(...[guard, ...others].flat().map(h => ({ ...h, id, level, lowered } as Hit)));
   };
+  const names = (hit: Hit, ...wanted: string[]) =>
+    !isNamed(hit.rule) || wanted.some(n => hit.rule.resourceNames!.includes(n));
 
-  const write = ['create', 'update', 'patch'];
-  const roleBindings = get(RBAC, 'rolebindings', ...write);
-  combine('C1', get(RBAC, 'clusterroles', 'bind'), [
-    ...roleBindings,
-    ...get(RBAC, 'clusterrolebindings', ...write),
-  ]);
-  combine('C1', get(RBAC, 'roles', 'bind'), roleBindings);
-  for (const kind of ['roles', 'clusterroles']) {
-    combine('C2', get(RBAC, kind, 'escalate'), get(RBAC, kind, 'update', 'patch'));
-  }
+  // C1: creating a binding chooses its role. Editing one cannot, so only the binding that
+  // already grants cluster-admin helps.
+  const bind = get(RBAC, 'clusterroles', 'bind');
   combine(
-    'C3',
-    get(CERTS, 'certificatesigningrequests', 'create'),
-    get(CERTS, 'certificatesigningrequests/approval', 'update', 'patch'),
-    get(CERTS, 'signers', 'approve')
+    'C1',
+    bind,
+    [
+      [
+        ...get(RBAC, 'rolebindings', 'create'),
+        ...get(RBAC, 'clusterrolebindings', 'create'),
+        ...get(RBAC, 'clusterrolebindings', 'update', 'patch').filter(h =>
+          names(h, 'cluster-admin')
+        ),
+      ],
+    ],
+    !bind.some(h => names(h, 'cluster-admin'))
   );
+
+  // C2: both parts must be able to name the same role.
+  const overlap = (a: Hit, b: Hit) => !isNamed(b.rule) || names(a, ...b.rule.resourceNames!);
+  for (const kind of ['roles', 'clusterroles']) {
+    const escalate = get(RBAC, kind, 'escalate');
+    const write = get(RBAC, kind, 'update', 'patch');
+    const guard = escalate.filter(e => write.some(w => overlap(e, w)));
+    combine(
+      'C2',
+      guard,
+      [write.filter(w => escalate.some(e => overlap(e, w)))],
+      guard.every(h => isNamed(h.rule))
+    );
+  }
+
+  const SIGNER = 'kubernetes.io/kube-apiserver-client';
+  combine('C3', get(CERTS, 'certificatesigningrequests', 'create'), [
+    get(CERTS, 'certificatesigningrequests/approval', 'update', 'patch'),
+    get(CERTS, 'signers', 'approve').filter(h => names(h, SIGNER, 'kubernetes.io/*')),
+  ]);
   return toFindings(hits);
 }
 
@@ -348,21 +388,30 @@ const SUBJECT_RULES: [RuleId, (s: Subject) => boolean][] = [
   ['B06', s => s.name.includes('*')],
 ];
 
+/** B01 to B06 for these subjects. `significant`: what they get is medium or higher. */
+export function findSubjectFindings(subjects: Subject[], significant: boolean): Finding[] {
+  return sortFindings(
+    SUBJECT_RULES.flatMap(([id, applies]): Finding[] => {
+      const matched = subjects.filter(applies);
+      if (!matched.length) return [];
+      if (id === 'B04') return [superuserFinding()];
+      const level = id !== 'B06' && significant ? 'high' : 'low';
+      const names = matched.map(s => `${s.kind}:${s.name}`);
+      return [{ id, level, namedOnly: false, permissions: {}, rules: [], subjects: names }];
+    })
+  );
+}
+
+export const isSignificant = (findings: readonly Finding[]) =>
+  getLevelPriority(highestLevel(findings)) >= getLevelPriority('medium');
+
 /** Section 6. Without `role` (missing or unreadable) the rating is incomplete (B07). */
 export function assessBinding(binding: BindingLike, role?: RoleLike): BindingAssessment {
   const scope = binding.kind === 'ClusterRoleBinding' ? 'cluster' : 'namespace';
   const roleFindings = role ? analyzeRules(role.rules ?? [], scope) : [];
-  const significant = getLevelPriority(highestLevel(roleFindings)) >= getLevelPriority('medium');
-  const subjectFindings = SUBJECT_RULES.flatMap(([id, applies]): Finding[] => {
-    const matched = (binding.subjects ?? []).filter(applies);
-    if (!matched.length) return [];
-    if (id === 'B04') return [superuserFinding()];
-    const level = id !== 'B06' && significant ? 'high' : 'low';
-    const subjects = matched.map(s => `${s.kind}:${s.name}`);
-    return [{ id, level, namedOnly: false, permissions: {}, rules: [], subjects }];
-  });
+  const subjectFindings = findSubjectFindings(binding.subjects ?? [], isSignificant(roleFindings));
   return {
-    subjectFindings: sortFindings(subjectFindings),
+    subjectFindings,
     roleFindings,
     rating: rate([...subjectFindings, ...roleFindings], !!role),
   };

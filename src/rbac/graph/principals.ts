@@ -19,11 +19,12 @@
 import {
   analyzeRules,
   findCombinations,
+  findSubjectFindings,
   highestLevel,
+  isSignificant,
   Scope,
   sortFindings,
   SUPERUSER_GROUP,
-  superuserFinding,
 } from '../analysis/analyze';
 import type { BindingLike, Finding, PolicyRule, Rating, Subject } from '../types';
 import { IndexedRole, resolveRoleRef, RoleIndex } from './roleRef';
@@ -53,6 +54,8 @@ export interface Grant {
 export interface Combination {
   namespace?: string;
   findings: Finding[];
+  /** The grants whose rules make up the combination. */
+  sources: Grant[];
 }
 
 export interface Principal extends Subject {
@@ -60,7 +63,7 @@ export interface Principal extends Subject {
   /** The bindings that name it. */
   bindings: PrincipalBinding[];
   grants: Grant[];
-  /** P6: findings about the principal itself, whatever it is bound to. */
+  /** P6, P7: findings about who the principal is, not about one of its roles. */
   ownFindings: Finding[];
   combinations: Combination[];
   builtIn: boolean;
@@ -103,23 +106,28 @@ function strongest(findings: Finding[]): Finding[] {
   return [...byId.values()];
 }
 
-/** P4: combinations across the grants that share a scope. */
+/** P4: combinations across the grants that share a scope, unless one grant already has it. */
 function combine(grants: Grant[]): Combination[] {
-  const rulesOf = (list: Grant[]): PolicyRule[] => [
-    ...new Set(list.flatMap(g => g.role?.rules ?? [])),
-  ];
-  const clusterWide = grants.filter(g => !g.namespace);
   const found: Combination[] = [];
-  const atCluster = findCombinations(rulesOf(clusterWide), 'cluster');
-  if (atCluster.length) found.push({ findings: atCluster });
-  const known = new Set(atCluster.map(f => `${f.id} ${f.level}`));
-
-  for (const namespace of new Set(grants.flatMap(g => g.namespace ?? []))) {
-    const here = grants.filter(g => g.namespace === namespace);
-    const findings = findCombinations(rulesOf([...clusterWide, ...here]), 'namespace').filter(
-      f => !known.has(`${f.id} ${f.level}`)
+  const key = (f: Finding) => `${f.id} ${f.level}`;
+  const known = new Set<string>();
+  const add = (applying: Grant[], scope: Scope, namespace?: string) => {
+    const rules: PolicyRule[] = [...new Set(applying.flatMap(g => g.role?.rules ?? []))];
+    const reported = new Set(applying.flatMap(g => g.findings.map(key)));
+    const findings = findCombinations(rules, scope).filter(
+      f => !reported.has(key(f)) && !known.has(key(f))
     );
-    if (findings.length) found.push({ namespace, findings });
+    if (!findings.length) return;
+    const used = new Set(findings.flatMap(f => f.rules));
+    const sources = applying.filter(g => g.role?.rules?.some(r => used.has(r)));
+    found.push({ ...(namespace && { namespace }), findings, sources });
+  };
+
+  const clusterWide = grants.filter(g => !g.namespace);
+  add(clusterWide, 'cluster');
+  found.forEach(c => c.findings.forEach(f => known.add(key(f))));
+  for (const namespace of new Set(grants.flatMap(g => g.namespace ?? []))) {
+    add([...clusterWide, ...grants.filter(g => g.namespace === namespace)], 'namespace', namespace);
   }
   return found;
 }
@@ -200,13 +208,9 @@ export function listPrincipals(
       }
     }
     const combinations = combine(grants);
-    const superuser = subject.kind === 'Group' && subject.name === SUPERUSER_GROUP;
-    const ownFindings = superuser ? [superuserFinding()] : [];
-    const findings = strongest([
-      ...ownFindings,
-      ...grants.flatMap(g => g.findings),
-      ...combinations.flatMap(c => c.findings),
-    ]);
+    const granted = [...grants.flatMap(g => g.findings), ...combinations.flatMap(c => c.findings)];
+    const ownFindings = findSubjectFindings([subject], isSignificant(granted));
+    const findings = strongest([...ownFindings, ...granted]);
     return {
       ...subject,
       cluster,

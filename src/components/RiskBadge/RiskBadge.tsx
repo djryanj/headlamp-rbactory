@@ -24,22 +24,22 @@ export interface RiskBadgeProps {
   rating: Rating;
   /** What could not be read, when the rating is incomplete. */
   note?: string;
+  /** Where the rating applies, such as "cluster-wide" (S4). */
+  scope?: string;
 }
 
 /** The rating of a role, binding or principal, with its findings in a tooltip. */
-export default function RiskBadge({ rating, note }: RiskBadgeProps) {
+export default function RiskBadge({ rating, note, scope }: RiskBadgeProps) {
   const { t } = useTranslation();
   const { rules } = useRiskText();
   const { level, findings, complete } = rating;
   const lines = findings.map(f => `${f.id} ${rules[f.id][0]}`);
+  if (scope) lines.unshift(t('Rated {{scope}}', { scope }));
+  // E5.
+  if (complete && !findings.length) lines.push(t('Not every risk is checked'));
   if (!complete) {
     lines.push(note ?? t('Not everything could be read, so this rating may be too low'));
   }
-
-  const chip = (
-    <LevelChip level={level} incomplete={!complete} tabIndex={lines.length ? 0 : undefined} />
-  );
-  if (!lines.length) return chip;
 
   return (
     <Tooltip
@@ -51,7 +51,7 @@ export default function RiskBadge({ rating, note }: RiskBadgeProps) {
         </ul>
       }
     >
-      {chip}
+      <LevelChip level={level} incomplete={!complete} tabIndex={0} />
     </Tooltip>
   );
 }

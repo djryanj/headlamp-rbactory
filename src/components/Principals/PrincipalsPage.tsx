@@ -33,7 +33,8 @@ import { indexRoles } from '../../rbac/graph/roleRef';
 import { BindingObject, RoleObject, toBinding, toIndexedRole } from '../rbacObjects';
 import RiskBadge from '../RiskBadge/RiskBadge';
 import { ratingLabel, ratingRank } from '../RiskBadge/riskColumn';
-import { PrincipalFindings } from '../SecurityFindings/SecuritySection';
+import { useRiskText } from '../RiskBadge/useRiskText';
+import { PrincipalFindings, useMissingRoles } from '../SecurityFindings/SecuritySection';
 
 /** A column of links, one per line. */
 function Links({ children }: { children: React.ReactNode }) {
@@ -43,6 +44,8 @@ function Links({ children }: { children: React.ReactNode }) {
 /** Every user, group and service account named by a binding, with its roles and risk. */
 export default function PrincipalsPage() {
   const { t } = useTranslation();
+  const { scope } = useRiskText();
+  const missingRoles = useMissingRoles();
   const [explained, setExplained] = React.useState<Principal | null>(null);
   const [hideBuiltIn, setHideBuiltIn] = React.useState(false);
   const titleId = React.useId();
@@ -62,7 +65,10 @@ export default function PrincipalsPage() {
 
   const names = Object.keys(lists) as (keyof typeof lists)[];
   // A forbidden or failed list has errors and no items; that is not "still loading".
-  const loading = names.some(n => !lists[n].items && !lists[n].errors?.length);
+  const loading = names.some(
+    // With several clusters or namespaces, some answers can arrive before others.
+    n => lists[n].isLoading || (!lists[n].items && !lists[n].errors?.length)
+  );
   const unreadable = names.filter(n => lists[n].errors?.length);
   const complete = !unreadable.length;
 
@@ -84,6 +90,20 @@ export default function PrincipalsPage() {
     () => (hideBuiltIn ? principals.filter(p => !p.builtIn) : principals),
     [principals, hideBuiltIn]
   );
+
+  /** S4: every scope that something was found in. */
+  const scopesOf = (p: Principal) =>
+    [
+      ...new Set(
+        [...p.grants.filter(g => g.findings.length), ...p.combinations].map(g => scope(g.namespace))
+      ),
+    ].join(', ') || undefined;
+  const missingNote = (p: Principal) => {
+    const roles = missingRoles(p.grants);
+    return roles
+      ? t('Could not read {{roles}}, so this rating may be too low', { roles })
+      : undefined;
+  };
 
   const columns = [
     { header: t('Kind'), gridTemplate: 'min-content', accessorFn: (p: Principal) => p.kind },
@@ -152,7 +172,11 @@ export default function PrincipalsPage() {
         ratingRank(a.original.rating) - ratingRank(b.original.rating),
       Cell: ({ row }: { row: { original: Principal } }) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <RiskBadge rating={row.original.rating} />
+          <RiskBadge
+            rating={row.original.rating}
+            scope={scopesOf(row.original)}
+            note={missingNote(row.original)}
+          />
           <Button
             size="small"
             aria-label={t('Why is {{name}} rated this way', { name: row.original.name })}
