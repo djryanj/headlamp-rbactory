@@ -37,7 +37,7 @@ Record failures and decisions, not just successes.
 - Description text: the original's em dash in "(*/*/*)—equivalent" is now a comma.
 - Types: the original's 18 issue interfaces are one discriminated union (`IssueDetails`), extended as L2 to L4 are ported. Input type is structural (`RoleLike`), so Headlamp's `ClusterRole.jsonData` satisfies it without conversion.
 
-**Possible original bugs noticed (not changed):** `impersonate` is classed high by the verb classifier (L7) but is invisible to this role analysis. Revisit with maintainers' view on what to flag.
+**Possible original bugs noticed (not changed):** `impersonate` is classed high by the verb classifier (L7, verified at FE `utils/security/verbClassification.ts:40`) but is invisible to this role analysis. Revisit with maintainers' view on what to flag.
 
 **Tooling:** also fixed a test typing slip caught by `tsc` (default parameter inferred as `SecurityLevel`).
 
