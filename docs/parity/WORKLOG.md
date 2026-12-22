@@ -183,3 +183,11 @@ A reviewer with no conversation context checked `src/` against `docs/security-an
 ## 2026-12-22: `system:masters` rated as a principal (P6)
 
 Settles the open point above (user approved). The group is listed on the Principals page whether or not anything binds it, rated by B04. The dialog puts that finding first, under "From the group itself, not from any role or binding", and the B04 reason now says that changing bindings does not limit its members, on bindings as well as on principals.
+
+## 2026-12-22: Second independent review
+
+A fresh reviewer checked the rebuilt code and the rules, with probes and upstream sources. **Open, nothing changed yet.** Items are as reported; not re-verified.
+
+**Rules:** `impersonate-on:*` is granted on target resources, not on `authentication.k8s.io` (R26); C1 overstates `bind` on `roles` alone, and `update`/`patch` on bindings cannot change `roleRef`; named `bind` of `cluster-admin` is rated down; C3 ignores which signer; C2 ignores whether names overlap; R06 named may be too low; B01 to B03 are unspecified for principals; `apiservices` writes and Namespace subresources under S2 are missing.
+
+**Code:** the cluster-scoped list is incomplete (S5); R15 ignores scope (S2); principal ratings drop B01 to B03; `pods/*` and bare `userextras` match though RBAC would not (M3); `resourceNames` is ignored with a `*` group (M4); combinations name no role or binding (E3); table ratings show no scope (S4) or E5 note; a missing role is never named (E4); an unbound `system:masters` counts as built-in; R24 matches `/debugger`; partial multi-cluster lists may look complete; table ratings are not cached.
