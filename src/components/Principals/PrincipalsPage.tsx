@@ -16,7 +16,15 @@
 
 import { K8s, useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { Link, Loader, SectionBox, Table } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
-import { Alert, Box } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+} from '@mui/material';
 import React from 'react';
 import { getLevelPriority } from '../../rbac/analysis/severity';
 import { listPrincipals, Principal } from '../../rbac/graph/principals';
@@ -24,6 +32,7 @@ import { indexRoles } from '../../rbac/graph/roleRef';
 import { BindingObject, RoleObject, toBinding, toIndexedRole } from '../rbacObjects';
 import { LEVEL_LABELS } from '../RiskBadge/levelLabels';
 import RiskBadge from '../RiskBadge/RiskBadge';
+import { PrincipalFindings } from '../SecurityFindings/SecuritySection';
 
 /** A column of links, one per line. */
 function Links({ children }: { children: React.ReactNode }) {
@@ -33,6 +42,8 @@ function Links({ children }: { children: React.ReactNode }) {
 /** Every user, group and service account named by a binding, with its roles and risk. */
 export default function PrincipalsPage() {
   const { t } = useTranslation();
+  const [explained, setExplained] = React.useState<Principal | null>(null);
+  const titleId = React.useId();
   const lists = {
     Roles: K8s.ResourceClasses.Role.useList(),
     ClusterRoles: K8s.ResourceClasses.ClusterRole.useList(),
@@ -110,14 +121,23 @@ export default function PrincipalsPage() {
       sortingFn: (a: { original: Principal }, b: { original: Principal }) =>
         getLevelPriority(a.original.risk.level) - getLevelPriority(b.original.risk.level),
       Cell: ({ row }: { row: { original: Principal } }) => (
-        <RiskBadge
-          risk={row.original.risk}
-          note={
-            row.original.missingRoles
-              ? t('Some roles could not be read, so the rating may be too low')
-              : undefined
-          }
-        />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <RiskBadge
+            risk={row.original.risk}
+            note={
+              row.original.missingRoles
+                ? t('Some roles could not be read, so the rating may be too low')
+                : undefined
+            }
+          />
+          <Button
+            size="small"
+            aria-label={t('Why is {{name}} rated this way', { name: row.original.name })}
+            onClick={() => setExplained(row.original)}
+          >
+            {t('Why?')}
+          </Button>
+        </Box>
       ),
     },
   ];
@@ -135,6 +155,23 @@ export default function PrincipalsPage() {
         <Loader title={t('Loading principals')} />
       ) : (
         <Table columns={columns} data={principals} />
+      )}
+      {explained && (
+        <Dialog
+          open
+          onClose={() => setExplained(null)}
+          maxWidth="md"
+          fullWidth
+          aria-labelledby={titleId}
+        >
+          <DialogTitle id={titleId}>{[explained.kind, explained.name].join(' ')}</DialogTitle>
+          <DialogContent>
+            <PrincipalFindings principal={explained} />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setExplained(null)}>{t('Close')}</Button>
+          </DialogActions>
+        </Dialog>
       )}
     </SectionBox>
   );

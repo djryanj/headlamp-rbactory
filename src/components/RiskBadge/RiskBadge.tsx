@@ -14,19 +14,10 @@
  * limitations under the License.
  */
 
-import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
-import { Chip, ChipProps, Tooltip } from '@mui/material';
-import type { Risk, SecurityLevel } from '../../rbac/types';
-import { LEVEL_LABELS } from './levelLabels';
-
-const LEVEL_COLORS: Record<SecurityLevel, ChipProps['color']> = {
-  'critical-destructive': 'error',
-  'critical-sensitive': 'error',
-  high: 'warning',
-  medium: 'info',
-  low: 'default',
-  safe: 'success',
-};
+import { Tooltip } from '@mui/material';
+import type { Risk } from '../../rbac/types';
+import LevelChip from './LevelChip';
+import { useRiskText } from './useRiskText';
 
 export interface RiskBadgeProps {
   risk: Risk;
@@ -36,50 +27,13 @@ export interface RiskBadgeProps {
 
 /** The highest risk level of a role, binding or principal, with its findings in a tooltip. */
 export default function RiskBadge({ risk, note }: RiskBadgeProps) {
-  const { t } = useTranslation();
-  // Literal t() calls so that string extraction finds them.
-  const labels: Record<SecurityLevel, string> = {
-    'critical-destructive': t('Critical (destructive)'),
-    'critical-sensitive': t('Critical (sensitive)'),
-    high: t('High'),
-    medium: t('Medium'),
-    low: t('Low'),
-    safe: t('No findings'),
-  };
-  const titles = {
-    'wildcard-all': t('Cluster Admin Equivalent'),
-    'wildcard-verbs': t('Wildcard Verbs'),
-    'wildcard-resources': t('Wildcard Resources'),
-    'sensitive-resources': t('Sensitive Resource Access'),
-    'destructive-verbs': t('Destructive Permissions'),
-    'rbac-modification': t('Privilege Escalation Risk'),
-    'cluster-scope': t('Cluster-Wide Scope'),
-    'cluster-admin-binding': t('Cluster Admin Binding'),
-    'cluster-binding': t('Cluster-Wide Binding'),
-    'wildcard-subject': t('Wildcard Subject'),
-    'authenticated-group': t('All Authenticated Users'),
-    'unauthenticated-group': t('Unauthenticated Access'),
-    'service-account': t('Service Account'),
-    'public-resource-access': t('Public Resource Access'),
-    'sensitive-resource-exposure': t('Sensitive Resource Exposure'),
-    'unrestricted-delete-access': t('Unrestricted Delete Access'),
-    'wildcard-resource-access': t('Wildcard Verb Access'),
-    'excessive-access': t('Excessive Write Access'),
-    'cluster-wide-resource-access': t('Cluster-Wide Access Dominance'),
-  };
+  const { titles } = useRiskText();
   const unknown = !!note && !risk.issues.length;
   const lines = risk.issues.map(issue => titles[issue.details.type]);
   if (note) lines.push(note);
 
   const chip = (
-    <Chip
-      size="small"
-      color={unknown ? 'default' : LEVEL_COLORS[risk.level]}
-      // MUI's own text colour on the info fill is below WCAG AA.
-      sx={risk.level === 'medium' ? { bgcolor: 'info.light', color: 'common.black' } : undefined}
-      label={unknown ? t('Unknown') : labels[risk.level] || LEVEL_LABELS[risk.level]}
-      tabIndex={lines.length ? 0 : undefined}
-    />
+    <LevelChip level={risk.level} unknown={unknown} tabIndex={lines.length ? 0 : undefined} />
   );
   if (!lines.length) return chip;
 

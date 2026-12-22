@@ -65,8 +65,8 @@ Rules: never mark `parity` without Evidence. Never delete a row; change its stat
 
 | ID | Capability | Original | Headlamp port | Status | Evidence / Notes |
 |---|---|---|---|---|---|
-| S1 | Security analysis panel (issue list grouped by severity) | FE `shared/SecurityAnalysisPanel.tsx` | | `todo` | |
-| S2 | Security issue card (title, description, resource-verb map) | FE `shared/SecurityIssueCard.tsx` | | `todo` | |
+| S1 | Security analysis panel (issue list grouped by severity) | FE `shared/SecurityAnalysisPanel.tsx` | `src/components/SecurityFindings/` | `ported` | A details view section on roles and bindings, and a dialog per principal; sorted by severity and grouped by source (binding or role), not by severity. `SecuritySection.test.tsx`; checked in Headlamp on `kind`, light and dark |
+| S2 | Security issue card (title, description, resource-verb map) | FE `shared/SecurityIssueCard.tsx` | `src/components/SecurityFindings/FindingList.tsx` | `ported` | Level, title, explanation, resources and verbs, subjects, matching rule count; story `FindingList.stories.tsx`. Explanations are reworded, not copied |
 | S3 | Risk level tooltip | FE `utils/security/RiskLevelTooltipContent.tsx` | | `todo` | |
 | S4 | Verb risk badges | FE `utils/security/verbClassification.ts` `getVerbBadgeClasses` | | `todo` | Re-style with MUI theme tokens |
 | S5 | Security analysis inside the policy builder | FE `components/PolicyBuilder/components/PolicyBuilderSecurityAnalysis.tsx` | | `todo` | |

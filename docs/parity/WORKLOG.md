@@ -118,3 +118,17 @@ A new page under Security, at `/rbactory/principals`, built on `listPrincipals`.
 **Verified in Headlamp:** the page renders in light and dark without page errors, and its role and binding links open Headlamp's details panel. Forbidden lists are covered by unit tests only on this page. Performance was measured on the pure join, not in the browser.
 
 **Status changes:** F5 and L15 `todo` to `spike`.
+
+## 2026-12-22: Explaining ratings (S1, S2)
+
+**Why:** user feedback: the rating tooltips name findings but not their cause, and the role drawer showed nothing about them.
+
+**Done:** a "Security findings" section on Role, ClusterRole and binding details (which is also what the drawer shows), and a "Why?" dialog per row on the Principals page, listing findings per role.
+
+**Failure:** the first Principals version used the table's expandable rows. Headlamp's `Table` computes its grid from the columns only, so the extra expand column shifted every cell. Unit tests stub the table and did not see it; only the browser check did. Do not use `renderDetailPanel` with Headlamp's `Table`.
+
+**Original behaviour now visible, looks like a bug (not changed):** `*` in `verbs` is not counted by the sensitive or destructive checks. A role with every verb on `secrets` rates "High", while `get` alone rates "Critical (sensitive)"; every verb on deployments is not reported as destructive.
+
+**Limits:** findings give resources without their API group or `resourceNames`; the Rules table above has both.
+
+**Status changes:** S1 and S2 `todo` to `ported`.

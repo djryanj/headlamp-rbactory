@@ -16,6 +16,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PrincipalsPage from './PrincipalsPage';
 
@@ -110,6 +111,15 @@ describe('PrincipalsPage', () => {
       'roleBinding/demo/b'
     );
     expect(row).toHaveTextContent('Critical (sensitive)');
+  });
+
+  it('explains a rating on request', async () => {
+    render(<PrincipalsPage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Why is ann rated this way' }));
+    const dialog = screen.getByRole('dialog', { name: 'User ann' });
+    expect(within(dialog).getByRole('list', { name: 'From Role demo/secrets' })).toHaveTextContent(
+      'secrets get'
+    );
   });
 
   it('waits until every list has answered', () => {

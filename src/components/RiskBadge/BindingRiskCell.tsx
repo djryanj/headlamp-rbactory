@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
-import { K8s, useTranslation } from '@kinvolk/headlamp-plugin/lib';
+import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { summarizeBindingRisk } from '../../rbac/analysis/bindingRisk';
-import { indexRoles, resolveRoleRef, RoleIndex } from '../../rbac/graph/roleRef';
-import { BindingObject, RoleObject, toBinding, toIndexedRole } from '../rbacObjects';
+import { resolveRoleRef, RoleIndex } from '../../rbac/graph/roleRef';
+import { BindingObject, toBinding } from '../rbacObjects';
+import { useRoleIndex } from '../useRoleIndex';
 import RiskBadge from './RiskBadge';
 
 // Table sorting runs outside React, so it reads the roles the cells last loaded.
@@ -31,13 +32,9 @@ export function bindingRisk(object: BindingObject, index: RoleIndex = latestInde
 
 export default function BindingRiskCell({ binding }: { binding: BindingObject }) {
   const { t } = useTranslation();
-  const roles = K8s.ResourceClasses.Role.useList();
-  const clusterRoles = K8s.ResourceClasses.ClusterRole.useList();
-  // A forbidden or failed list has errors and no items; that is not "still loading".
-  if ([roles, clusterRoles].some(list => !list.items && !list.errors?.length)) return <>…</>;
-
-  const all = [...(roles.items ?? []), ...(clusterRoles.items ?? [])] as unknown as RoleObject[];
-  latestIndex = indexRoles(all.map(toIndexedRole));
+  const index = useRoleIndex();
+  if (!index) return <>…</>;
+  latestIndex = index;
   const { risk, roleMissing } = bindingRisk(binding, latestIndex);
   return (
     <RiskBadge

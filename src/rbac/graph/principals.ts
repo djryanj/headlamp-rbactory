@@ -34,6 +34,8 @@ export interface Principal extends Subject {
   bindings: PrincipalBinding[];
   /** The bound roles that could be found. */
   roles: IndexedRole[];
+  /** Those of `roles` that a ClusterRoleBinding grants. */
+  clusterWideRoles: IndexedRole[];
   /** Some bound role does not exist or cannot be read, so the rating may be too low. */
   missingRoles: boolean;
   risk: Risk;
@@ -99,6 +101,7 @@ export function listPrincipals(bindings: PrincipalBinding[], index: RoleIndex): 
       cluster: entry.cluster,
       bindings: [...entry.bindings],
       roles: [...entry.roles],
+      clusterWideRoles: [...entry.clusterWideRoles],
       missingRoles: entry.missingRoles,
       risk: riskOfIssues(issues),
     };
