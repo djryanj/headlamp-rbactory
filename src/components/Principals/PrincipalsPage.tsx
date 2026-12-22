@@ -73,14 +73,19 @@ export default function PrincipalsPage() {
   const severalClusters = new Set(principals.map(p => p.cluster)).size > 1;
 
   const columns = [
-    { header: t('Kind'), accessorFn: (p: Principal) => p.kind },
-    { header: t('Name'), accessorFn: (p: Principal) => p.name },
-    { header: t('Namespace'), accessorFn: (p: Principal) => p.namespace ?? '' },
+    { header: t('Kind'), gridTemplate: 'min-content', accessorFn: (p: Principal) => p.kind },
+    { header: t('Name'), gridTemplate: 1.5, accessorFn: (p: Principal) => p.name },
+    {
+      header: t('Namespace'),
+      gridTemplate: 'min-content',
+      accessorFn: (p: Principal) => p.namespace ?? '',
+    },
     ...(severalClusters
       ? [{ header: t('Cluster'), accessorFn: (p: Principal) => p.cluster ?? '' }]
       : []),
     {
       header: t('Bindings'),
+      gridTemplate: 1.5,
       accessorFn: (p: Principal) => p.bindings.map(b => b.name).join(' '),
       Cell: ({ row }: { row: { original: Principal } }) => (
         <Links>
@@ -91,7 +96,7 @@ export default function PrincipalsPage() {
               params={{ name: b.name, namespace: b.namespace }}
               activeCluster={b.cluster}
             >
-              {b.name}
+              {b.namespace ? `${b.namespace}/${b.name}` : b.name}
             </Link>
           ))}
         </Links>
@@ -99,6 +104,7 @@ export default function PrincipalsPage() {
     },
     {
       header: t('Roles'),
+      gridTemplate: 2,
       accessorFn: (p: Principal) => p.roles.map(r => r.name).join(' '),
       Cell: ({ row }: { row: { original: Principal } }) => (
         <Links>
@@ -117,6 +123,7 @@ export default function PrincipalsPage() {
     },
     {
       header: t('Risk'),
+      gridTemplate: 'max-content',
       accessorFn: (p: Principal) => LEVEL_LABELS[p.risk.level],
       sortingFn: (a: { original: Principal }, b: { original: Principal }) =>
         getLevelPriority(a.original.risk.level) - getLevelPriority(b.original.risk.level),

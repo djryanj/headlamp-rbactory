@@ -16,13 +16,24 @@
 
 import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
 import { Box, Typography } from '@mui/material';
+import { matchingRules } from '../../rbac/analysis/roleAnalysis';
 import { sortIssuesBySeverity } from '../../rbac/analysis/severity';
-import type { IssueDetails, SecurityIssue } from '../../rbac/types';
+import type { IssueDetails, RoleLike, SecurityIssue } from '../../rbac/types';
 import LevelChip from '../RiskBadge/LevelChip';
 import { useRiskText } from '../RiskBadge/useRiskText';
+import MatchingRules from './MatchingRules';
 
 /** What caused each finding, under a heading that names where the findings come from. */
-export default function FindingList({ label, issues }: { label: string; issues: SecurityIssue[] }) {
+export default function FindingList({
+  label,
+  issues,
+  role,
+}: {
+  label: string;
+  issues: SecurityIssue[];
+  /** The role the findings come from, to show the rules behind them. */
+  role?: RoleLike;
+}) {
   const { t } = useTranslation();
   const { titles } = useRiskText();
   // The resource access findings have no explanation here because no view shows them yet.
@@ -85,10 +96,8 @@ export default function FindingList({ label, issues }: { label: string; issues: 
                 {details.subjects.join(', ')}
               </Typography>
             )}
-            {'affectedRules' in details && (
-              <Typography variant="caption" color="text.secondary">
-                {t('Matching rules {{rules}}', { rules: String(details.affectedRules) })}
-              </Typography>
+            {role && 'affectedRules' in details && (
+              <MatchingRules rules={matchingRules(details.type, role)} />
             )}
           </Box>
         ))}

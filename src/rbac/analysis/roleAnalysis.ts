@@ -15,18 +15,19 @@
  */
 
 // Port of FE components/RBACVisualizer/utils/securityAnalysis.ts `analyzeRoleSecurity` (parity row L1).
-// Behaviour, including its quirks, is pinned by roleAnalysis.test.ts.
+// Behaviour, including its quirks, is pinned by roleAnalysis.test.ts. One deliberate deviation:
+// a "*" verb counts as every verb in the sensitive, destructive and RBAC modification checks.
 // Titles and descriptions are English identifiers here; the UI translates them via the issue
 // `details.type` (see docs/parity/WORKLOG.md).
 
-import type { PolicyRule, ResourceVerbMap, RoleLike, SecurityIssue } from '../types';
+import type { IssueDetails, PolicyRule, ResourceVerbMap, RoleLike, SecurityIssue } from '../types';
 
 const SENSITIVE_RESOURCES = ['secrets', 'configmaps', 'serviceaccounts'];
 /** Verbs that make access to a sensitive resource worth flagging. */
-const SENSITIVE_ACCESS_VERBS = ['get', 'list', 'watch', 'create', 'update', 'patch', 'delete'];
-const DESTRUCTIVE_VERBS = ['delete', 'deletecollection'];
+const SENSITIVE_ACCESS_VERBS = ['*', 'get', 'list', 'watch', 'create', 'update', 'patch', 'delete'];
+const DESTRUCTIVE_VERBS = ['*', 'delete', 'deletecollection'];
 const RBAC_RESOURCES = ['roles', 'clusterroles', 'rolebindings', 'clusterrolebindings'];
-const RBAC_MODIFY_VERBS = ['create', 'update', 'patch', 'delete', 'bind', 'escalate'];
+const RBAC_MODIFY_VERBS = ['*', 'create', 'update', 'patch', 'delete', 'bind', 'escalate'];
 
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
 
@@ -57,16 +58,37 @@ function buildResourceVerbMap(
   return map;
 }
 
+// Quirk kept from the original: an apiGroups of [""] counts too.
+const isWildcardAll = (r: PolicyRule) =>
+  has(r.resources, '*') && has(r.verbs, '*') && (has(r.apiGroups, '*') || has(r.apiGroups, ''));
+
+/** Which rules each finding about rules is about. */
+const RULE_SELECTORS: Partial<Record<IssueDetails['type'], (rule: PolicyRule) => boolean>> = {
+  'wildcard-all': isWildcardAll,
+  'wildcard-verbs': r => has(r.verbs, '*'),
+  'wildcard-resources': r => has(r.resources, '*'),
+  'sensitive-resources': r => hasAny(r.resources, SENSITIVE_RESOURCES),
+  // A cluster-admin rule is already reported as such.
+  'destructive-verbs': r => hasAny(r.verbs, DESTRUCTIVE_VERBS) && !isWildcardAll(r),
+  'rbac-modification': r => hasAny(r.resources, RBAC_RESOURCES),
+  // Rules that name resources, at least one of them outside the RBAC kinds.
+  'cluster-scope': r =>
+    !!r.resources?.length && !r.resources.every(v => RBAC_RESOURCES.includes(v)),
+};
+
+/** The rules of `role` behind a finding of this type. */
+export function matchingRules(type: IssueDetails['type'], role: RoleLike): PolicyRule[] {
+  const selects = RULE_SELECTORS[type];
+  return selects ? (role.rules ?? []).filter(selects) : [];
+}
+
 export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
   const issues: SecurityIssue[] = [];
   const rules = role.rules;
   if (!rules) return issues;
 
-  // Cluster-admin equivalent. Quirk kept from the original: an apiGroups of [""] counts too.
-  const wildcardAllRules = rules.filter(
-    r =>
-      has(r.resources, '*') && has(r.verbs, '*') && (has(r.apiGroups, '*') || has(r.apiGroups, ''))
-  );
+  // Cluster-admin equivalent.
+  const wildcardAllRules = matchingRules('wildcard-all', role);
   const hasWildcardAll = wildcardAllRules.length > 0;
   if (hasWildcardAll) {
     issues.push({
@@ -84,7 +106,7 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
   }
 
   // Wildcard verbs and resources are reported separately, unless wildcard-all already covers them.
-  const wildcardVerbRules = rules.filter(r => has(r.verbs, '*'));
+  const wildcardVerbRules = matchingRules('wildcard-verbs', role);
   if (wildcardVerbRules.length > 0 && !hasWildcardAll) {
     const resourceVerbMap: ResourceVerbMap = {};
     for (const resource of unique(wildcardVerbRules.flatMap(r => r.resources ?? []))) {
@@ -99,7 +121,7 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
     });
   }
 
-  const wildcardResourceRules = rules.filter(r => has(r.resources, '*'));
+  const wildcardResourceRules = matchingRules('wildcard-resources', role);
   if (wildcardResourceRules.length > 0 && !hasWildcardAll) {
     issues.push({
       severity: 'high',
@@ -115,7 +137,7 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
   }
 
   // Sensitive resources: flagged only when some rule on them has a dangerous verb.
-  const sensitiveRules = rules.filter(r => hasAny(r.resources, SENSITIVE_RESOURCES));
+  const sensitiveRules = matchingRules('sensitive-resources', role);
   if (sensitiveRules.some(r => hasAny(r.verbs, SENSITIVE_ACCESS_VERBS))) {
     issues.push({
       severity: 'critical-sensitive',
@@ -134,7 +156,7 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
     });
   }
 
-  const destructiveRules = rules.filter(r => hasAny(r.verbs, DESTRUCTIVE_VERBS));
+  const destructiveRules = matchingRules('destructive-verbs', role);
   if (destructiveRules.length > 0) {
     issues.push({
       severity: 'critical-destructive',
@@ -154,7 +176,7 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
   }
 
   // Privilege escalation: can change RBAC objects. Read-only access and "impersonate" do not count.
-  const rbacRules = rules.filter(r => hasAny(r.resources, RBAC_RESOURCES));
+  const rbacRules = matchingRules('rbac-modification', role);
   if (rbacRules.some(r => hasAny(r.verbs, RBAC_MODIFY_VERBS))) {
     issues.push({
       severity: 'high',
@@ -174,10 +196,7 @@ export function analyzeRoleSecurity(role: RoleLike): SecurityIssue[] {
   }
 
   if (role.kind === 'ClusterRole') {
-    // Rules that name resources, at least one of them outside the RBAC kinds.
-    const nonRbacRules = rules.filter(
-      r => !!r.resources?.length && !r.resources.every(res => RBAC_RESOURCES.includes(res))
-    );
+    const nonRbacRules = matchingRules('cluster-scope', role);
     if (nonRbacRules.length > 0) {
       issues.push({
         severity: 'low',

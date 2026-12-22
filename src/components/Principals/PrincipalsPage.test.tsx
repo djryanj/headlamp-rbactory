@@ -106,7 +106,7 @@ describe('PrincipalsPage', () => {
       'href',
       'role/demo/secrets'
     );
-    expect(within(row).getByRole('link', { name: 'b' })).toHaveAttribute(
+    expect(within(row).getByRole('link', { name: 'demo/b' })).toHaveAttribute(
       'href',
       'roleBinding/demo/b'
     );

@@ -57,15 +57,21 @@ const randomRole = () => ({
         })),
 });
 
-// The one intended text change (see WORKLOG.md): em dashes became commas.
-const normalize = issues =>
-  issues.map(i => ({ ...i, description: i.description.replace('—', ', ') }));
+// Intended differences (see WORKLOG.md): em dashes became commas, and a "*" verb counts as every
+// verb. Where a role has one, the three findings that changes are left out of the comparison.
+const WILDCARD_CHANGES = ['sensitive-resources', 'destructive-verbs', 'rbac-modification'];
+const normalize = (issues, roles) => {
+  const wildcard = roles.some(r => r?.rules?.some(rule => rule.verbs?.includes('*')));
+  return issues
+    .filter(i => !(wildcard && WILDCARD_CHANGES.includes(i.details.type)))
+    .map(i => ({ ...i, description: i.description.replace('—', ', ') }));
+};
 
 let differences = 0;
 const seenTypes = new Set();
-function compare(name, expected, actual, input) {
+function compare(name, expected, actual, input, roles = []) {
   expected.forEach(i => seenTypes.add(i.details.type));
-  if (isDeepStrictEqual(normalize(expected), actual)) return;
+  if (isDeepStrictEqual(normalize(expected, roles), normalize(actual, roles))) return;
   if (differences++ < 3) console.log('DIFFERENT', name, JSON.stringify({ input, expected, actual }));
 }
 
@@ -76,7 +82,7 @@ const roles = real.filter(o => o.kind === 'Role' || o.kind === 'ClusterRole');
 const randomCount = 50000;
 
 for (const role of [...roles, ...Array.from({ length: randomCount }, randomRole)]) {
-  compare('role', original.analyzeRoleSecurity(role), analyzeRoleSecurity(role), role);
+  compare('role', original.analyzeRoleSecurity(role), analyzeRoleSecurity(role), role, [role]);
 }
 
 const SUBJECTS = [
@@ -103,7 +109,8 @@ for (const binding of [...bindings, ...randomBindings]) {
     'binding',
     original.analyzeBindingSecurity(binding, role),
     analyzeBindingSecurity(binding, role),
-    { binding, role }
+    { binding, role },
+    [role]
   );
 }
 
@@ -114,7 +121,8 @@ for (let n = 0; n < randomCount; n++) {
     'principal',
     original.analyzePrincipalSecurity(principal, boundRoles),
     analyzePrincipalSecurity(principal, boundRoles),
-    { principal, boundRoles }
+    { principal, boundRoles },
+    boundRoles
   );
 }
 

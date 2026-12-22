@@ -23,15 +23,14 @@ export default {
   component: FindingList,
 } as Meta<typeof FindingList>;
 
+const role = {
+  kind: 'ClusterRole',
+  rules: [
+    { apiGroups: [''], resources: ['secrets'], verbs: ['get', 'list'] },
+    { apiGroups: ['apps'], resources: ['deployments'], verbs: ['delete'] },
+  ],
+};
+
 export const RiskyRole: StoryFn = () => (
-  <FindingList
-    label="From its rules"
-    issues={analyzeRoleSecurity({
-      kind: 'ClusterRole',
-      rules: [
-        { apiGroups: [''], resources: ['secrets'], verbs: ['get', 'list'] },
-        { apiGroups: ['apps'], resources: ['deployments'], verbs: ['delete'] },
-      ],
-    })}
-  />
+  <FindingList label="From its rules" issues={analyzeRoleSecurity(role)} role={role} />
 );

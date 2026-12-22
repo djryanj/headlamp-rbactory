@@ -16,6 +16,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SecuritySection, { PrincipalFindings } from './SecuritySection';
 
@@ -79,6 +80,22 @@ describe('SecuritySection', () => {
     expect(finding('Destructive Permissions')).not.toHaveTextContent('secrets');
     expect(finding('Sensitive Resource Access')).toHaveTextContent('secrets get, list');
     expect(finding('Sensitive Resource Access')).toHaveTextContent('Critical (sensitive)');
+  });
+
+  it('shows the rules behind a finding on request', async () => {
+    render(<SecuritySection resource={clusterRole} />);
+    const destructive = finding('Destructive Permissions');
+    expect(within(destructive).queryByRole('table')).not.toBeInTheDocument();
+
+    const toggle = within(destructive).getByRole('button', { name: 'Show matching rules (1)' });
+    await userEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const rows = within(destructive).getAllByRole('row');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toHaveTextContent('apps');
+    expect(rows[1]).toHaveTextContent('deployments');
+    expect(rows[1]).toHaveTextContent('delete');
   });
 
   it('spells out a wildcard', () => {

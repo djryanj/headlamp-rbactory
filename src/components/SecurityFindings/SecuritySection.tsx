@@ -65,6 +65,7 @@ function BindingFindings({ binding: object }: { binding: BindingObject }) {
         <FindingList
           label={t('From {{kind}} {{name}}', { kind: role.kind, name: role.name })}
           issues={inherited}
+          role={role}
         />
       )}
       {role && !own.length && !inherited.length && <Empty />}
@@ -89,6 +90,7 @@ export function PrincipalFindings({ principal }: { principal: Principal }) {
             name: role.namespace ? `${role.namespace}/${role.name}` : role.name,
           })}
           issues={issues}
+          role={role}
         />
       ))}
     </>
@@ -103,7 +105,7 @@ export default function SecuritySection({ resource }: { resource: any }) {
   if (kind === 'Role' || kind === 'ClusterRole') {
     const issues = roleIssues(resource, kind === 'ClusterRole');
     content = issues.length ? (
-      <FindingList label={t('From its rules')} issues={issues} />
+      <FindingList label={t('From its rules')} issues={issues} role={resource} />
     ) : (
       <Empty />
     );

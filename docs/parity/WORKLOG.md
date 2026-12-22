@@ -132,3 +132,15 @@ A new page under Security, at `/rbactory/principals`, built on `listPrincipals`.
 **Limits:** findings give resources without their API group or `resourceNames`; the Rules table above has both.
 
 **Status changes:** S1 and S2 `todo` to `ported`.
+
+## 2026-12-22: Wildcard verbs, matching rules, table layout
+
+**Decision (user approved):** `*` in `verbs` counts as every verb. The original rated every verb on `secrets` only "High", below `get` alone. A cluster-admin rule is not repeated as "Destructive Permissions". The differential script leaves out the three changed finding types for roles with a `*` verb and still reports 0 differences.
+
+**Matching rules:** the "Matching rules N" text was a bare count. It is now a button that shows the rules, including resource names. `matchingRules` and the analysis share one set of rule selectors, and a test holds their counts equal.
+
+**Table:** the "Why?" button was cut off at some widths. Columns now have explicit widths; checked at 1280, 1600, 1920 and 2100 px. Namespaced bindings are shown as `namespace/name`.
+
+**Still open**
+- `resources: ['*']` with `get` reads every secret but rates "High" (wildcard resources), not sensitive.
+- Ratings ignore `resourceNames`: reading one named ConfigMap rates the same as reading all of them.

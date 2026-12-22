@@ -208,11 +208,6 @@ describe('analyzeRoleSecurity', () => {
         affectedRules: 2,
       });
     });
-
-    it('does not treat a "*" verb as destructive on its own (wildcard-verbs covers it)', () => {
-      const r = role([rule({ apiGroups: ['apps'], resources: ['deployments'], verbs: ['*'] })]);
-      expect(find(r, 'destructive-verbs')).toBeUndefined();
-    });
   });
 
   describe('RBAC modification (privilege escalation)', () => {
@@ -336,5 +331,36 @@ describe('analyzeRoleSecurity', () => {
     const before = JSON.stringify(r);
     analyzeRoleSecurity(r);
     expect(JSON.stringify(r)).toBe(before);
+  });
+});
+
+// Deviation from the original, which ignored "*" in these three checks.
+describe('a wildcard verb counts as every verb', () => {
+  const issueTypes = (resources: string[], apiGroups = ['']) =>
+    analyzeRoleSecurity({ kind: 'Role', rules: [{ apiGroups, resources, verbs: ['*'] }] }).map(
+      i => i.details.type
+    );
+
+  it('for sensitive resources and destruction', () => {
+    expect(issueTypes(['secrets'])).toEqual([
+      'wildcard-verbs',
+      'sensitive-resources',
+      'destructive-verbs',
+    ]);
+  });
+
+  it('for RBAC modification', () => {
+    expect(issueTypes(['rolebindings'])).toContain('rbac-modification');
+  });
+
+  it('shows the wildcard as the destructive verb', () => {
+    const [issue] = analyzeRoleSecurity({
+      rules: [{ resources: ['deployments'], verbs: ['*'] }],
+    }).filter(i => i.details.type === 'destructive-verbs');
+    expect(issue.details).toMatchObject({ resourceVerbMap: { deployments: ['*'] } });
+  });
+
+  it('does not repeat a cluster-admin rule as destructive', () => {
+    expect(issueTypes(['*'], ['*'])).toEqual(['wildcard-all']);
   });
 });
