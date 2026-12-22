@@ -18,7 +18,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import AccessPage from './AccessPage';
+import AccessAuditPage from './AccessAuditPage';
 
 interface List {
   items: unknown[] | null;
@@ -107,14 +107,14 @@ afterEach(cleanup);
 
 const resource = () => screen.getByRole('combobox', { name: 'Resource' });
 const ask = async (text = 'secrets') => {
-  const page = render(<AccessPage />);
+  const page = render(<AccessAuditPage />);
   await userEvent.type(resource(), text);
   return page;
 };
 
-describe('AccessPage', () => {
+describe('AccessAuditPage', () => {
   it('asks for a resource before showing anything', () => {
-    render(<AccessPage />);
+    render(<AccessAuditPage />);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText('Enter a resource to see who can access it')).toBeInTheDocument();
   });

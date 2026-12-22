@@ -20,7 +20,7 @@ import {
   registerRoute,
   registerSidebarEntry,
 } from '@kinvolk/headlamp-plugin/lib';
-import AccessPage from './components/Access/AccessPage';
+import AccessAuditPage from './components/AccessAudit/AccessAuditPage';
 import PrincipalsPage from './components/Principals/PrincipalsPage';
 import { addRiskColumns } from './components/RiskBadge/riskColumn';
 import SecuritySection from './components/SecurityFindings/SecuritySection';
@@ -44,14 +44,14 @@ registerRoute({
 });
 registerSidebarEntry({
   parent: 'security',
-  name: 'rbactoryAccess',
-  label: 'Who can access',
-  url: '/rbactory/access',
+  name: 'rbactoryAccessAudit',
+  label: 'Access audit',
+  url: '/rbactory/access-audit',
 });
 registerRoute({
-  path: '/rbactory/access',
-  sidebar: 'rbactoryAccess',
-  name: 'rbactoryAccess',
+  path: '/rbactory/access-audit',
+  sidebar: 'rbactoryAccessAudit',
+  name: 'rbactoryAccessAudit',
   exact: true,
-  component: AccessPage,
+  component: AccessAuditPage,
 });

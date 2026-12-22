@@ -15,12 +15,12 @@
  */
 
 import type { Meta, StoryFn } from '@storybook/react';
-import AccessPage from './AccessPage';
+import AccessAuditPage from './AccessAuditPage';
 
 // Shows the page against whatever Storybook's mocked cluster returns.
 export default {
-  title: 'rbactory/AccessPage',
-  component: AccessPage,
-} as Meta<typeof AccessPage>;
+  title: 'rbactory/AccessAuditPage',
+  component: AccessAuditPage,
+} as Meta<typeof AccessAuditPage>;
 
-export const Default: StoryFn = () => <AccessPage />;
+export const Default: StoryFn = () => <AccessAuditPage />;

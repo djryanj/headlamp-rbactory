@@ -103,7 +103,7 @@ function AccessFindings({ entry }: { entry: AccessEntry }) {
 }
 
 /** Section 8 of the rules: every subject that can access a resource, and through what. */
-export default function AccessPage() {
+export default function AccessAuditPage() {
   const { t } = useTranslation();
   const { scope } = useRiskText();
   const { index, bindings, clusters, loading, isListed, notices } = useRbacData();
@@ -232,7 +232,10 @@ export default function AccessPage() {
   const field = { size: 'small' as const, sx: { minWidth: '14em' } };
 
   return (
-    <SectionBox title={t('Who can access')}>
+    <SectionBox title={t('Access audit')}>
+      <Typography variant="body2">
+        {t('Who the roles and bindings let access a resource, not who has accessed it')}
+      </Typography>
       {notices}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, my: 2, alignItems: 'flex-start' }}>
         <Autocomplete
