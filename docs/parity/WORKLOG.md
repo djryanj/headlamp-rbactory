@@ -285,3 +285,10 @@ Not fixed: custom cluster-scoped resources are taken as namespaced (S5), so Acce
 - A report of the whole cluster repeats `cluster-admin` holders in every part. Kept: it is true, and the summary table puts them first.
 - Built-in controllers hold many of these permissions, so a real cluster's sensitive report is long. There is no filter for built-in subjects in the file; CSV can be filtered in a spreadsheet, Markdown cannot.
 - Dependencies: none added. `tsconfig.json` now sets `resolveJsonModule`, to put the plugin's version in a report.
+
+## A repository of its own (2026-12-23)
+
+- The plugin is its own repository, not a folder beside the original frontend and backend. Earlier entries that mention `../k8s-rbactory-*` paths or their read-only mounts describe the old layout.
+- The devcontainer no longer mounts the originals: it would fail to start where they are not neighbours. Clone them elsewhere when porting.
+- The GitHub CLI is now a devcontainer feature.
+- Added `LICENSE` (Apache-2.0), which the file headers already named, and a real README.

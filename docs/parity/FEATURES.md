@@ -3,9 +3,9 @@
 Source of truth for "did we port it?". One row per user-visible capability or reusable logic unit.
 Update the row in the **same commit** that changes its status. `WORKLOG.md` is the chronological companion.
 
-Original repos (read-only reference, sibling directories of this one):
-- FE = `../k8s-rbactory-frontend/src/`
-- BE = `../k8s-rbactory-backend/`
+Original repositories (read-only reference; paths are relative to them):
+- FE = `src/` of [k8s-rbactory-frontend](https://github.com/djryanj/k8s-rbactory-frontend)
+- BE = [k8s-rbactory-backend](https://github.com/djryanj/k8s-rbactory-backend)
 
 ## Status values
 

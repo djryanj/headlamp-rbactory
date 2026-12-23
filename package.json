@@ -1,7 +1,8 @@
 {
   "name": "headlamp-rbactory",
   "version": "0.1.0",
-  "description": "Your Headlamp plugin",
+  "description": "Review Kubernetes RBAC in Headlamp: risk ratings, principals and access reports",
+  "license": "Apache-2.0",
   "scripts": {
     "start": "headlamp-plugin start",
     "build": "headlamp-plugin build",

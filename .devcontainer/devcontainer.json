@@ -13,6 +13,9 @@
     "ghcr.io/devcontainers/features/docker-in-docker:2": {
       "version": "latest",
       "moby": false
+    },
+    "ghcr.io/devcontainers/features/github-cli:1": {
+      "version": "latest"
     }
   },
 
@@ -31,13 +34,9 @@
   "forwardPorts": [4466],
 
   "mounts": [
-    // node_modules lives in a named volume: the Windows checkout holds Windows-native binaries
-    // (esbuild, swc) that cannot run on Linux, and bind-mounted installs are slow.
-    "source=headlamp-rbactory-node_modules,target=${containerWorkspaceFolder}/node_modules,type=volume",
-    // The original tools, read-only, as siblings of the workspace so the relative paths in
-    // CLAUDE.md and docs/parity/FEATURES.md (../k8s-rbactory-frontend/...) resolve.
-    "source=${localWorkspaceFolder}/../k8s-rbactory-frontend,target=/workspaces/k8s-rbactory-frontend,type=bind,readonly",
-    "source=${localWorkspaceFolder}/../k8s-rbactory-backend,target=/workspaces/k8s-rbactory-backend,type=bind,readonly"
+    // node_modules lives in a named volume: an install made on the host may hold binaries for
+    // another platform (esbuild, swc), and bind-mounted installs are slow.
+    "source=headlamp-rbactory-node_modules,target=${containerWorkspaceFolder}/node_modules,type=volume"
   ],
 
   "postCreateCommand": "bash .devcontainer/post-create.sh",
