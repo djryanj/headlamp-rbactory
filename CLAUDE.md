@@ -13,7 +13,7 @@ A Headlamp plugin that carries the features of the standalone **k8s-rbactory** t
 
 They are not part of this checkout or the devcontainer. When porting something, clone the one you need **outside** this folder (lint and test tooling would pick up its files); paths such as `src/utils/x.ts` in the parity log are relative to that repository.
 
-Current phase: **spike** on branch `spike/headlamp-port`. The aim is working views to screenshot in a real Headlamp and to support an upstream issue asking whether this belongs as a plugin or in core. Draft of that issue: `.local/headlamp-issue.md` (gitignored; never commit `.local/`).
+Current phase: **spike**, on `main`. The aim is working views to screenshot in a real Headlamp and to support an upstream issue asking whether this belongs as a plugin or in core. Draft of that issue: `.local/headlamp-issue.md` (gitignored; never commit `.local/`).
 
 ## The parity log is mandatory
 

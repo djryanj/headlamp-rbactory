@@ -12,7 +12,7 @@ Session memory does not carry across a rebuilt container, so anything needed lat
 
 ## State of the work
 
-Branch `spike/headlamp-port`; `git log --oneline` shows the history. Nothing has been pushed, and nothing has been posted upstream; both need the user's say-so.
+The work is on `main`, pushed to https://github.com/djryanj/headlamp-rbactory. Nothing has been posted upstream; that, and pushing, need the user's say-so.
 
 - The security analysis follows [security-analysis-rules.md](security-analysis-rules.md), not the original tool, which is broken. Rule data is in `src/rbac/analysis/catalogue.ts`, evaluation in `analyze.ts`, principals in `src/rbac/graph/principals.ts`, "who can" in `whoCan.ts`, reports in `src/rbac/report/`.
 - Views: Risk and Origin columns on the Roles and Role Bindings tables, a "Security findings" details section, a Principals page and an Access Audit page with downloadable reports.
