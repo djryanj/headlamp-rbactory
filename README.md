@@ -13,6 +13,26 @@ A [Headlamp](https://github.com/kubernetes-sigs/headlamp) plugin for reviewing K
 
 It is read-only. Everything is computed in the browser from the Roles and bindings your account is allowed to list, and it says so when something could not be read.
 
+## Screenshots
+
+Taken on a test cluster with the [demo roles](hack/demo-rbac.yaml).
+
+**Risk ratings on the Roles table**
+
+![Headlamp's Roles table with added Risk and Origin columns, rating each role from Low to Critical](docs/images/roles.png)
+
+**Why a role is rated that way**
+
+![A role's details with a Security findings section: rule R04, Read Secrets, rated Critical, with the permissions that triggered it](docs/images/role-findings.png)
+
+**Principals**
+
+![The Principals page, listing groups and service accounts with their bindings, roles and risk](docs/images/principals.png)
+
+**Access Audit**
+
+![The Access Audit page showing who can access Secrets in the demo namespace, with report download buttons](docs/images/access-audit.png)
+
 ## How far to trust it
 
 The ratings follow a written specification, [docs/security-analysis-rules.md](docs/security-analysis-rules.md), with sources. `npm run check:rules` creates a throwaway [kind](https://kind.sigs.k8s.io/) cluster, checks the specification's claims about Kubernetes with real requests, and compares what the plugin reports with what the API server permits for random roles and bindings.
@@ -71,6 +91,7 @@ Layout:
 | `src/rbac/` | The analysis: plain TypeScript, no React or Headlamp imports |
 | `src/components/` | The views |
 | `docs/security-analysis-rules.md` | The specification. A change in behaviour starts here |
+| `docs/images/` | The screenshots above |
 | `docs/parity/` | What has been carried over from k8s-rbactory, and a work log |
 | `hack/` | Demo fixtures and the checks against a real API server |
 
