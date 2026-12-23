@@ -292,3 +292,9 @@ Not fixed: custom cluster-scoped resources are taken as namespaced (S5), so Acce
 - The devcontainer no longer mounts the originals: it would fail to start where they are not neighbours. Clone them elsewhere when porting.
 - The GitHub CLI is now a devcontainer feature.
 - Added `LICENSE` (Apache-2.0), which the file headers already named, and a real README.
+
+## GitHub Actions
+
+- `ci.yml`: type check, lint with no warnings, formatting, tests, build, Storybook build and up-to-date translations, on pushes to `main` and pull requests.
+- `rules.yml`: `npm run check:rules`, when the rules, `src/rbac/`, `hack/` or the lockfile change, or by hand.
+- Actions are pinned to commits and the token is read-only. Before writing them, each command was seen to fail on a planted fault and to pass on a clean checkout.

@@ -1,0 +1,44 @@
+# The checks that CLAUDE.md asks for before a commit.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run tsc
+      - name: Lint, with no warnings allowed
+        run: npx eslint -c package.json --max-warnings 0 --ext .js,.ts,.tsx src/
+      - name: Formatting
+        run: npx prettier --check 'src/**/*.{ts,tsx}' 'hack/*.mjs'
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Storybook builds
+        run: npm run storybook-build
+      - name: Translations are up to date
+        run: |
+          npm run i18n
+          git diff --exit-code -- locales

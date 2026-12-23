@@ -1,0 +1,47 @@
+# Checks the analysis rules, and what the plugin reports, against a real API server.
+name: Rule checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/rules.yml
+      - docs/security-analysis-rules.md
+      - hack/**
+      - package-lock.json
+      - src/rbac/**
+  pull_request:
+    paths:
+      - .github/workflows/rules.yml
+      - docs/security-analysis-rules.md
+      - hack/**
+      - package-lock.json
+      - src/rbac/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rules-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      # The same kind version as the devcontainer (.devcontainer/post-create.sh).
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.30.0
+          install_only: true
+      - run: npm ci
+      - run: npm run check:rules

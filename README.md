@@ -1,5 +1,8 @@
 # headlamp-rbactory
 
+[![CI](https://github.com/djryanj/headlamp-rbactory/actions/workflows/ci.yml/badge.svg)](https://github.com/djryanj/headlamp-rbactory/actions/workflows/ci.yml)
+[![Rule checks](https://github.com/djryanj/headlamp-rbactory/actions/workflows/rules.yml/badge.svg)](https://github.com/djryanj/headlamp-rbactory/actions/workflows/rules.yml)
+
 A [Headlamp](https://github.com/kubernetes-sigs/headlamp) plugin for reviewing Kubernetes RBAC: what each role and subject can do, why that is risky, and who can access a given resource.
 
 **Status: an early spike.** The views work, but it is not published to Artifact Hub or the Headlamp plugin catalog, and its interfaces may change.
